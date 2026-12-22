@@ -16,14 +16,14 @@ def compile_build(candidate,out,mode,compiler=None):
     pin=parse_pin((ROOT/"config/foundation-pin.json").read_bytes(),"LFC-Windows")
     artifacts=verify_pin(candidate.absolute(),pin)
     out=out.absolute();out.mkdir(parents=True,exist_ok=True)
-    target=out/("lfc-windows-0.1.0-dev.4.exe" if mode=="windows" else "lfc-windows-portable-0.1.0-dev.4")
+    target=out/("lfc-windows-0.1.0-dev.5.exe" if mode=="windows" else "lfc-windows-portable-0.1.0-dev.5")
     if target.exists():raise ValueError("Use empty output directory")
     with tempfile.TemporaryDirectory(prefix="lfc-windows-build-") as temp:
         work=Path(temp);header=work/"foundation/presentation.hpp";header.parent.mkdir()
         with ZipFile(BytesIO(artifacts[pin["artifacts"][1]["name"]])) as archive:
             header.write_bytes(archive.read("native/windows/presentation.hpp"))
         sources=[str(ROOT/"src/application.cpp"),str(ROOT/("src/windows_main.cpp" if mode=="windows" else "src/portable_main.cpp"))]
-        if mode=="windows":sources.extend(str(ROOT/f) for f in ("src/win32/window.cpp","src/win32/secure_transport.cpp","src/win32/credential_vault.cpp","src/api/json.cpp","src/api/session.cpp","src/api/session_controller.cpp","src/api/transport_common.cpp","src/api/console.cpp"))
+        if mode=="windows":sources.extend(str(ROOT/f) for f in ("src/win32/window.cpp","src/win32/secure_transport.cpp","src/win32/credential_vault.cpp","src/api/json.cpp","src/api/session.cpp","src/api/session_controller.cpp","src/api/transport_common.cpp","src/api/console.cpp","src/api/operations.cpp"))
         if mode=="portable":
             compiler=compiler or shutil.which("g++")
             if not compiler:raise ValueError("C++20 compiler unavailable")

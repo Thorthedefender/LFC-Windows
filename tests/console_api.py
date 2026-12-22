@@ -35,6 +35,8 @@ def run(candidate,staff_package,reg_package):
         from staff_system.integration import EventReferenceProvider,ServiceDirectory,ReferenceServer
         from staff_system.integration.desk_client import RegDeskClient
         from staff_system.console import ConsoleProvider,ConsoleServer
+        from staff_system.logistics.provider import LogisticsProvider
+        from staff_system.logistics.server import LogisticsServer
         from reg_system.domain import EventScope as RegScope,RegRepository,migrate as reg_migrate
         from reg_system.integration import StaffEventClient
         from reg_system.catalog import CatalogAdmin,CatalogStaffDirectory,CatalogSales
@@ -67,9 +69,9 @@ def run(candidate,staff_package,reg_package):
                         for event in (e1,e2):
                             r.create_edition(EventScope(org,event),con,venue,"Synthetic event","2027-01-15T00:00:00.000Z","2027-01-16T00:00:00.000Z")
                             r.transition(EventScope(org,event),0,"published")
+                        department=new_id();r.create_department(scope,department,"Synthetic department")
                         subjects=[new_id(),new_id()];actors=[new_id(),new_id()]
-                        for subject,actor in zip(subjects,actors,strict=True):
-                            seed_test_operator(staff,staff_trust,scope,subject,actor,now+1000)
+                        members=[seed_test_operator(staff,staff_trust,scope,subject,actor,now+1000) for subject,actor in zip(subjects,actors,strict=True)]
                         authority=StaffAuthority(staff,staff_trust,staff_issuer,clock=lambda:now)
                         reg_actions=("reg.catalog.manage","reg.attendee.lookup","reg.registration.manage","reg.badge.checkin","reg.badge.reprint","reg.finance.read","reg.refund.request","reg.refund.execute","reg.export.private")
                         staff_tokens=[SecretValue(staff_issuer.issue(s," ".join(ADMIN_ACTIONS)).access.encode()) for s in subjects]
@@ -124,8 +126,10 @@ def run(candidate,staff_package,reg_package):
                                     try:
                                         rd=RegDeskClient(f"https://127.0.0.1:{desk_server.server_port}",tls,profile="test",api_version="1.2.0")
                                         console=ConsoleProvider(staff_root,staff_trust,staff_issuer,profile="test",clock=lambda:now,reg_trust=reg_trust,reg_introspector=reg_issuer,reg_client=rd)
-                                        with ConsoleServer(console,TlsServerPolicy(cert,key),profile="test") as server:
+                                        logistics=LogisticsProvider(staff_root,staff_trust,staff_issuer,profile="test",clock=lambda:now)
+                                        with ConsoleServer(console,TlsServerPolicy(cert,key),profile="test") as server, LogisticsServer(logistics,TlsServerPolicy(cert,key),profile="test") as ls:
                                             st=Thread(target=server.serve_forever,daemon=True);st.start()
+                                            lt=Thread(target=ls.serve_forever,daemon=True);lt.start()
                                             try:
                                                 token_files=[]
                                                 for i,secret in enumerate((staff_tokens[0],reg_tokens[0],reg_tokens[1])):
@@ -133,10 +137,10 @@ def run(candidate,staff_package,reg_package):
                                                     with os.fdopen(fd,"wb") as f:f.write(secret.reveal_bytes())
                                                     token_files.append(str(file))
                                                 binary=root/"native-console-test"
-                                                sources=[str(ROOT/"src/api"/f) for f in ("json.cpp","transport_common.cpp","curl_transport.cpp","session.cpp","console.cpp")]
+                                                sources=[str(ROOT/"src/api"/f) for f in ("json.cpp","transport_common.cpp","curl_transport.cpp","session.cpp","console.cpp","operations.cpp")]
                                                 subprocess.run(["g++","-std=c++20","-Wall","-Wextra","-Werror","-I",str(ROOT/"src"),str(ROOT/"tests/console_test.cpp"),*sources,"-lcurl","-o",str(binary)],check=True,timeout=90)
-                                                subprocess.run([str(binary),f"https://127.0.0.1:{server.server_port}",org,e1,str(cert),str(ROOT/"config/staff-console-v1.json"),*token_files,attendee],check=True,timeout=30)
-                                            finally:server.shutdown();st.join(3)
+                                                subprocess.run([str(binary),f"https://127.0.0.1:{server.server_port}",org,e1,str(cert),str(ROOT/"config/staff-console-v1.json"),*token_files,attendee,f"https://127.0.0.1:{ls.server_port}",department,members[0],e2],check=True,timeout=30)
+                                            finally:server.shutdown();st.join(3);ls.shutdown();lt.join(3)
                                     finally:desk_server.shutdown();thread.join(3)
                             finally:ref.shutdown();ref_thread.join(3)
         result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(NativeConsoleIntegration))

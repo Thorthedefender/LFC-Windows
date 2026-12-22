@@ -16,7 +16,9 @@ struct Global {Global(){if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK)throw
 CurlTransport::CurlTransport(std::string origin,std::string ca):origin_(std::move(origin)),ca_(std::move(ca)){
     if(!local_origin(origin_)||ca_.empty())throw std::invalid_argument("Test TLS origin/certificate required");
 }
-std::string CurlTransport::post(std::string_view path,std::string_view body,std::string_view staff,std::string_view reg){
+std::string CurlTransport::post(std::string_view path,std::string_view body,std::string_view staff,std::string_view reg){return request(false,path,body,staff,reg);}
+std::string CurlTransport::get(std::string_view path,std::string_view staff){return request(true,path,{},staff,{});}
+std::string CurlTransport::request(bool get,std::string_view path,std::string_view body,std::string_view staff,std::string_view reg){
     if(!safe_path(path)||!safe_proof(staff)||(!reg.empty()&&!safe_proof(reg))||body.size()>32768)throw std::invalid_argument("Invalid request");
     static Global global;
     std::unique_ptr<CURL,decltype(&curl_easy_cleanup)> c(curl_easy_init(),curl_easy_cleanup);
@@ -27,8 +29,9 @@ std::string CurlTransport::post(std::string_view path,std::string_view body,std:
     if(!reg.empty())add("X-LFC-Reg-Proof: "+std::string(reg));
     std::unique_ptr<curl_slist,decltype(&curl_slist_free_all)> headers(list,curl_slist_free_all);
     curl_easy_setopt(c.get(),CURLOPT_URL,url.c_str());curl_easy_setopt(c.get(),CURLOPT_HTTPHEADER,headers.get());
-    curl_easy_setopt(c.get(),CURLOPT_POST,1L);curl_easy_setopt(c.get(),CURLOPT_POSTFIELDS,body.data());
-    curl_easy_setopt(c.get(),CURLOPT_POSTFIELDSIZE_LARGE,static_cast<curl_off_t>(body.size()));
+    if(get)curl_easy_setopt(c.get(),CURLOPT_HTTPGET,1L);
+    else {curl_easy_setopt(c.get(),CURLOPT_POST,1L);curl_easy_setopt(c.get(),CURLOPT_POSTFIELDS,body.data());
+    curl_easy_setopt(c.get(),CURLOPT_POSTFIELDSIZE_LARGE,static_cast<curl_off_t>(body.size()));}
     curl_easy_setopt(c.get(),CURLOPT_WRITEFUNCTION,append);curl_easy_setopt(c.get(),CURLOPT_WRITEDATA,&result);
     curl_easy_setopt(c.get(),CURLOPT_CAINFO,ca_.c_str());curl_easy_setopt(c.get(),CURLOPT_SSL_VERIFYPEER,1L);curl_easy_setopt(c.get(),CURLOPT_SSL_VERIFYHOST,2L);
     curl_easy_setopt(c.get(),CURLOPT_SSLVERSION,CURL_SSLVERSION_TLSv1_2);
