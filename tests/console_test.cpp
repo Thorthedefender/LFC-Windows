@@ -1,12 +1,13 @@
 #include "api/console.hpp"
 #include "api/operations.hpp"
+#include "api/desk.hpp"
 #include <cassert>
 #include <fstream>
 #include <sstream>
 
 std::string file(const char* path){std::ifstream s(path);std::ostringstream b;b<<s.rdbuf();return b.str();}
 int main(int argc,char** argv){
-    assert(argc==14);
+    assert(argc==15);
     lfc::api::CurlTransport transport(argv[1],argv[4]);
     lfc::api::ConsoleClient client(transport,file(argv[5]));
     lfc::api::Scope scope{argv[2],argv[3]};
@@ -39,6 +40,20 @@ int main(int argc,char** argv){
     bool conflict=false;try{ops.advance_task(task,0,"completed",staff);}catch(const std::exception&){conflict=true;}assert(conflict);
     assert(ops.advance_task(task,1,"completed",staff)=="completed");
     bool isolated=false;try{lfc::api::Operations other(client,logistics,{scope.org,argv[13]});other.dashboard(staff);}catch(const std::exception&){isolated=true;}assert(isolated);
+    lfc::api::RegistrationDesk desk(client,scope);lfc::api::DeskProof proofs{staff,reg};
+    auto found=desk.lookup(argv[9],"aabbccdd-1234-4321-a123-abcde1234601",proofs);
+    assert(found.result&&found.result->name=="Synthetic attendee"&&found.result->orders.size()==1&&found.result->badges.size()==1);
+    assert(desk.adjust(argv[9],"Synthetic corrected",0,"aabbccdd-1234-4321-a123-abcde1234602",proofs).result.value()=="updated");
+    auto again=desk.lookup(argv[9],"aabbccdd-1234-4321-a123-abcde1234603",proofs);
+    assert(again.result&&again.result->name=="Synthetic corrected");
+    auto badge=desk.reissue(found.result->badges[0].id,"aabbccdd-1234-4321-a123-abcde1234604","aabbccdd-1234-4321-a123-abcde1234605",proofs);
+    assert(badge.result&&badge.result->revision==found.result->badges[0].revision+1);
+    assert(desk.check_in("aabbccdd-1234-4321-a123-abcde1234606",file(argv[14]),"aabbccdd-1234-4321-a123-abcde1234607",proofs).result.value()=="revoked-or-unknown");
+    auto check=desk.check_in("aabbccdd-1234-4321-a123-abcde1234608",badge.result->credential,"aabbccdd-1234-4321-a123-abcde1234609",proofs);
+    assert(check.result.value()=="confirmed");
+    assert(desk.check_in("aabbccdd-1234-4321-a123-abcde1234608",badge.result->credential,"aabbccdd-1234-4321-a123-abcde1234609",proofs).result.value()=="confirmed");
+    assert(desk.check_in("aabbccdd-1234-4321-a123-abcde1234608",file(argv[14]),"aabbccdd-1234-4321-a123-abcde1234609",proofs).delivery=="conflict");
+    bool wrong_proof=false;try{desk.lookup(argv[9],"aabbccdd-1234-4321-a123-abcde1234610",{staff,wrong});}catch(const std::exception&){wrong_proof=true;}assert(wrong_proof);
     auto raw=lfc::api::encode_json(lfc::api::Json{lfc::api::Object{{"example",lfc::api::Json{std::string("quote \" slash \\ line\n")}}}});
     assert(lfc::api::parse_json(raw).as<lfc::api::Object>().at("example").as<std::string>()=="quote \" slash \\ line\n");
 }
