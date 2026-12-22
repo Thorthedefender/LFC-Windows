@@ -6,6 +6,9 @@
 #include "badge_printer.hpp"
 #include "fixture_contract.hpp"
 #include "fixture_update_config.hpp"
+#include "update_bench.hpp"
+#include "update_cng.hpp"
+#include "update_win_store.hpp"
 #include "../api/session_controller.hpp"
 #include "../hardware/badge.hpp"
 #include <objbase.h>
@@ -287,7 +290,15 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         case 207:case 208:{
             bool stage=LOWORD(wp)==208;
             if(stage&&MessageBoxW(w,L"Verify and stage the signed staff TEST EXE only? No installation or execution.",L"Stage test package",MB_YESNO|MB_ICONQUESTION)!=IDYES)return 0;
-            s->busy=true;s->update_read=true;enable_controls(*s,false);result(*s,stage?"Verifying and staging signed test EXE…":"Checking signed test offer…");try{s->pending=std::async(std::launch::async,[stage]{try{return stage?lfc_fixture_update_stage():lfc_fixture_update_check();}catch(...){return std::string("No verified current test update offer. Installation disabled.");}});}catch(...){s->busy=false;s->update_read=false;enable_controls(*s,true);result(*s,"Test update unavailable.");}return 0;}
+            s->busy=true;s->update_read=true;enable_controls(*s,false);result(*s,stage?"Verifying and staging signed test EXE…":"Checking signed test offer…");try{s->pending=std::async(std::launch::async,[stage,session=s->cfg.bench_session]{
+                try{
+                    if(!session)return stage?lfc_fixture_update_stage():lfc_fixture_update_check();
+                    if(!session->profile().update)return std::string("Imported profile has no signed update channel. Import a fresh v2 test profile.");
+                    lfc::update::BenchOfferSource source(*session,bench::wall_seconds,bench::monotonic_millis);lfc::update::CngP256 crypto;
+                    if(stage){auto store=lfc::update::native_test_stage_store("staff-windows");auto r=source.stage_bound(*store,crypto,crypto);return "Synthetic fixture baseline: dev.0\nStaging: "+r.status+"\nArtifact: "+r.name+"\nVersion: "+r.version+"\nNo installation.";}
+                    auto r=source.check_bound(crypto);return "Synthetic fixture baseline: dev.0\nVerified offer: "+r.version+"\n"+r.status+"\nSequence: "+std::to_string(r.sequence)+"\nNo installation.";
+                }catch(...){return std::string("No verified current test update offer. Installation disabled.");}
+            });}catch(...){s->busy=false;s->update_read=false;enable_controls(*s,true);result(*s,"Test update unavailable.");}return 0;}
         case 205:if(HIWORD(wp)==CBN_SELCHANGE)show_fields(*s);return 0;
         case 220:run(*s);return 0;
         case 221:{
