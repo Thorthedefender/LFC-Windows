@@ -4,13 +4,14 @@
 #include "hardware/badge.hpp"
 #include "api/program.hpp"
 #include "api/finance.hpp"
+#include "api/safety.hpp"
 #include <cassert>
 #include <fstream>
 #include <sstream>
 
 std::string file(const char* path){std::ifstream s(path);std::ostringstream b;b<<s.rdbuf();return b.str();}
 int main(int argc,char** argv){
-    assert(argc==19);
+    assert(argc==20);
     lfc::api::CurlTransport transport(argv[1],argv[4]);
     lfc::api::ConsoleClient client(transport,file(argv[5]));
     lfc::api::Scope scope{argv[2],argv[3]};
@@ -30,7 +31,7 @@ int main(int argc,char** argv){
     bool invalid=false;try{client.invoke(scope,"directory",{{"extra",lfc::api::Json{true}}},staff);}catch(const std::invalid_argument&){invalid=true;}assert(invalid);
     lfc::api::CurlTransport logistics(argv[10],argv[4]);
     lfc::api::Operations ops(client,logistics,scope);
-    assert(ops.members(staff).size()==2);
+    assert(ops.members(staff).size()==3);
     lfc::api::Shift shift{"aabbccdd-1234-4321-a123-abcde1234590",argv[11],"Synthetic shift","2027-01-15T01:00:00.000Z","2027-01-15T02:00:00.000Z",2};
     assert(ops.create_shift(shift,staff)=="created");
     assert(ops.assign_shift(shift.id,argv[12],staff)=="assigned");
@@ -107,6 +108,21 @@ int main(int argc,char** argv){
     assert(finance.approve_export(export_id,"aabbccdd-1234-4321-a123-abcde1234809",second).result.value()=="approved");
     auto roster=finance.export_once(export_id,"aabbccdd-1234-4321-a123-abcde1234810",proofs);assert(roster.result&&roster.result->size()==1);
     assert(!finance.export_once(export_id,"aabbccdd-1234-4321-a123-abcde1234811",proofs).result);
+    const auto safety_proof=file(argv[19]);lfc::api::SafetyDesk safety(client,scope);
+    const std::string incident="aabbccdd-1234-4321-a123-abcde1234901";
+    assert(safety.report(incident,"urgent","Synthetic safety report","Fixture only",staff)=="reported");
+    bool denied_safety=false;try{safety.read(incident,staff);}catch(const std::exception&){denied_safety=true;}assert(denied_safety);
+    assert(safety.queue(10,safety_proof).at(0).id==incident);
+    assert(safety.read(incident,safety_proof).title=="Synthetic safety report");
+    assert(safety.transition(incident,0,"triaged",safety_proof)=="triaged");
+    assert(safety.transition(incident,1,"resolved",safety_proof)=="escalation-required");
+    assert(safety.transition(incident,1,"escalated",safety_proof)=="escalated");
+    assert(safety.transition(incident,2,"resolved",safety_proof)=="resolved");
+    assert(safety.queue(10,safety_proof).empty());
+    const std::string announcement="aabbccdd-1234-4321-a123-abcde1234902";
+    assert(ops.publish_notice(announcement,"Synthetic internal notice","No external delivery",staff)=="published");
+    assert(ops.dashboard(staff).announcements.at(0).title=="Synthetic internal notice");
+    assert(ops.retract_notice(announcement,staff)=="retracted");assert(ops.dashboard(staff).announcements.empty());
     auto raw=lfc::api::encode_json(lfc::api::Json{lfc::api::Object{{"example",lfc::api::Json{std::string("quote \" slash \\ line\n")}}}});
     assert(lfc::api::parse_json(raw).as<lfc::api::Object>().at("example").as<std::string>()=="quote \" slash \\ line\n");
 }

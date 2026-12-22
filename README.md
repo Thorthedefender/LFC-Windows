@@ -1,6 +1,6 @@
 # LFC-Windows
 
-LFC **staff-only** native desktop client. Development 0.1.0-dev.9 (Transaction 009 finance and reconciliation). Windows UI scaffold uses native Win32 controls; portable C++20 core consumes the exact reviewed Foundation dev.18 presentation header. No attendee mode, credentials, production access, network calls or operational records. Actual target compilation and clean Windows smoke test are still required.
+LFC **staff-only** native desktop client. Development 0.1.0-dev.10 (Transaction 010 safety and announcements). Windows UI scaffold uses native Win32 controls; portable C++20 core consumes the exact reviewed Foundation dev.18 presentation header. No attendee mode, credentials, production access, network calls or operational records. Actual target compilation and clean Windows smoke test are still required.
 
 ```sh
 python scripts/build.py --candidate /path/to/foundation-candidate --output-dir dist/portable --mode portable
@@ -34,3 +34,5 @@ The x64 **unsigned Windows EXE now cross-compiles** with the independently check
 - [008 program/vendor/inventory client](docs/transactions/008-PROGRAM_VENDOR_INVENTORY.md): scoped typed actual Staff program, rooms, approved vendor and inventory workflows; no local authoritative state.
 
 - [009 finance client](docs/transactions/009-FINANCE.md): current Reg-owned reconciliation, two-person synthetic refund and scoped one-time synthetic export; no independent ledger or live funds.
+
+- [010 restricted safety/announcements](docs/transactions/010-SAFETY_ANNOUNCEMENTS.md): Staff-owned report, restricted queue and encrypted narrative read, escalation, internal announce/retract. No external notification.
