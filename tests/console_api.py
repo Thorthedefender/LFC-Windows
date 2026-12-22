@@ -31,7 +31,7 @@ def run(candidate,staff_package,reg_package):
         from lfc_foundation.security import SecretValue,TlsClientPolicy,TlsServerPolicy
         from lfc_foundation.values import new_id
         from staff_system.domain import EventScope,StaffRepository,DomainError,migrate
-        from staff_system.identity import StaffAuthority,seed_test_operator
+        from staff_system.identity import StaffAuthority,seed_test_operator,Invitations
         from staff_system.identity.directory import ADMIN_ACTIONS
         from staff_system.integration import EventReferenceProvider,ServiceDirectory,ReferenceServer
         from staff_system.integration.desk_client import RegDeskClient
@@ -77,6 +77,12 @@ def run(candidate,staff_package,reg_package):
                         reg_actions=("reg.catalog.manage","reg.attendee.lookup","reg.registration.manage","reg.badge.checkin","reg.badge.reprint","reg.finance.read","reg.refund.request","reg.refund.execute","reg.export.private")
                         staff_tokens=[SecretValue(staff_issuer.issue(s," ".join(ADMIN_ACTIONS)).access.encode()) for s in subjects]
                         reg_tokens=[SecretValue(reg_issuer.issue(s," ".join(reg_actions)).access.encode()) for s in subjects]
+                        invites=Invitations(authority);safety_subject=new_id()
+                        req=invites.request(staff_tokens[0].reveal_text(),scope,safety_subject,"safety-handler",now+400)
+                        self.assertEqual(invites.approve(staff_tokens[1].reveal_text(),scope,req),"approved")
+                        gift=invites.issue(staff_tokens[0].reveal_text(),scope,req)
+                        safety_token=staff_issuer.issue(safety_subject,"staff.incident.read staff.incident.manage").access
+                        self.assertEqual(invites.accept(gift.secret,safety_token),"accepted")
                         mapping=dict(zip(subjects,actors,strict=True))
                         class Directory:
                             def resolve(self,issuer,subject):return SubjectBinding(mapping[subject],"staff",True) if issuer==reg_trust.issuer and subject in mapping else None
@@ -126,21 +132,21 @@ def run(candidate,staff_package,reg_package):
                                     thread=Thread(target=desk_server.serve_forever,daemon=True);thread.start()
                                     try:
                                         rd=RegDeskClient(f"https://127.0.0.1:{desk_server.server_port}",tls,profile="test",api_version="1.2.0")
-                                        console=ConsoleProvider(staff_root,staff_trust,staff_issuer,profile="test",clock=lambda:now,reg_trust=reg_trust,reg_introspector=reg_issuer,reg_client=rd)
+                                        console=ConsoleProvider(staff_root,staff_trust,staff_issuer,profile="test",clock=lambda:now,reg_trust=reg_trust,reg_introspector=reg_issuer,reg_client=rd,incident_keys={(org,e1):SecretValue(os.urandom(32))})
                                         logistics=LogisticsProvider(staff_root,staff_trust,staff_issuer,profile="test",clock=lambda:now)
                                         with ConsoleServer(console,TlsServerPolicy(cert,key),profile="test") as server, LogisticsServer(logistics,TlsServerPolicy(cert,key),profile="test") as ls:
                                             st=Thread(target=server.serve_forever,daemon=True);st.start()
                                             lt=Thread(target=ls.serve_forever,daemon=True);lt.start()
                                             try:
                                                 token_files=[]
-                                                for i,secret in enumerate((staff_tokens[0],reg_tokens[0],reg_tokens[1],SecretValue(badge["credential"].encode()),staff_tokens[1])):
+                                                for i,secret in enumerate((staff_tokens[0],reg_tokens[0],reg_tokens[1],SecretValue(badge["credential"].encode()),staff_tokens[1],SecretValue(safety_token.encode()))):
                                                     file=root/("synthetic-proof-"+str(i));fd=os.open(file,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
                                                     with os.fdopen(fd,"wb") as f:f.write(secret.reveal_bytes())
                                                     token_files.append(str(file))
                                                 binary=root/"native-console-test"
-                                                sources=[str(ROOT/"src/api"/f) for f in ("json.cpp","transport_common.cpp","curl_transport.cpp","session.cpp","console.cpp","operations.cpp","desk.cpp","program.cpp","finance.cpp")]
+                                                sources=[str(ROOT/"src/api"/f) for f in ("json.cpp","transport_common.cpp","curl_transport.cpp","session.cpp","console.cpp","operations.cpp","desk.cpp","program.cpp","finance.cpp","safety.cpp")]
                                                 subprocess.run(["g++","-std=c++20","-Wall","-Wextra","-Werror","-I",str(ROOT/"src"),str(ROOT/"tests/console_test.cpp"),*sources,str(ROOT/"src/hardware/badge.cpp"),str(ROOT/"third_party/nayuki/qrcodegen.cpp"),"-lcurl","-o",str(binary)],check=True,timeout=90)
-                                                subprocess.run([str(binary),f"https://127.0.0.1:{server.server_port}",org,e1,str(cert),str(ROOT/"config/staff-console-v1.json"),*token_files[:3],attendee,f"https://127.0.0.1:{ls.server_port}",department,members[0],e2,token_files[3],str(root/"synthetic-qr.pgm"),str(root/"synthetic-qr.token"),token_files[4],payment],check=True,timeout=30)
+                                                subprocess.run([str(binary),f"https://127.0.0.1:{server.server_port}",org,e1,str(cert),str(ROOT/"config/staff-console-v1.json"),*token_files[:3],attendee,f"https://127.0.0.1:{ls.server_port}",department,members[0],e2,token_files[3],str(root/"synthetic-qr.pgm"),str(root/"synthetic-qr.token"),token_files[4],payment,token_files[5]],check=True,timeout=30)
                                                 self.assertEqual(decode_pgm(root/"synthetic-qr.pgm"),(root/"synthetic-qr.token").read_bytes())
                                             finally:server.shutdown();st.join(3);ls.shutdown();lt.join(3)
                                     finally:desk_server.shutdown();thread.join(3)
