@@ -145,7 +145,8 @@ def run(candidate,staff_package,reg_package):
                                                 subprocess.run(["g++","-std=c++20","-Wall","-Wextra","-Werror","-I",str(ROOT/"src"),str(ROOT/"tests/offline_test.cpp"),*sources,"-lcurl","-lcrypto","-o",str(binary)],check=True,timeout=90)
                                                 subprocess.run([str(binary),f"https://127.0.0.1:{server.server_port}",org,e1,actors[0],str(cert),device,*paths,str(private)],check=True,timeout=30)
                                                 with LocalStore(StoreConfig(reg_root,"LFC-Reg-System","test")) as rs:
-                                                    self.assertEqual(rs.connection.execute("SELECT count(*) FROM offline_sync_results").fetchone()[0],1)
+                                                    self.assertEqual(rs.connection.execute("SELECT count(*) FROM offline_sync_results").fetchone()[0],2)
+                                                    self.assertEqual(rs.connection.execute("SELECT count(*) FROM offline_sync_results WHERE status='confirmed'").fetchone()[0],1)
                                             finally:server.shutdown();gt.join(3)
                                     finally:offline_server.shutdown();thread.join(3)
                             finally:ref.shutdown();ref_thread.join(3)

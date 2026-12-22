@@ -1,0 +1,105 @@
+#include "workspace_actions.hpp"
+#include <charconv>
+#include <stdexcept>
+namespace lfc::api {
+namespace {
+using K=InputKind;
+InputField t(const char* n){return {n,K::text};}InputField i(const char* n){return {n,K::integer};}
+InputField b(const char* n){return {n,K::boolean};}InputField s(const char* n){return {n,K::secret};}
+}
+const std::vector<WorkspaceAction>& actions(){
+    static const std::vector<WorkspaceAction> registry={
+        {"Staff directory","directory","staff.membership.read",{},false},
+        {"Shift list","shifts","staff.shift.read",{},false},
+        {"Create shift","shift-create","staff.shift.manage",{t("shift_id"),t("department"),t("name"),t("starts"),t("ends"),i("capacity")},false},
+        {"Assign shift","shift-assign","staff.shift.manage",{t("shift"),t("member")},false},
+        {"Apply for shift","shift-apply","staff.shift.read",{t("shift")},false},
+        {"Review shift application","shift-review","staff.shift.manage",{t("request_id"),b("approve")},false},
+        {"Operational dashboard","logistics:dashboard","staff.shift.read",{},false},
+        {"Create task","logistics:task-create","staff.shift.manage",{t("task"),t("dept"),t("assignee"),t("title")},false},
+        {"Advance task","logistics:task-advance","staff.shift.read",{t("task"),i("expected"),t("target")},false},
+        {"Create inventory item","logistics:item-create","staff.inventory.manage",{t("item"),t("dept"),t("name"),i("amount")},false},
+        {"Check out equipment","logistics:equipment-checkout","staff.inventory.manage",{t("loan"),t("item"),t("membership"),i("amount")},false},
+        {"Return equipment","logistics:equipment-return","staff.inventory.manage",{t("loan")},false},
+        {"Publish internal notice","logistics:announcement-publish","staff.shift.manage",{t("announcement"),t("title"),t("body")},false},
+        {"Retract internal notice","logistics:announcement-retract","staff.shift.manage",{t("announcement")},false},
+        {"Program administration","program-admin","staff.program.manage",{},false},
+        {"Create room","room-create","staff.program.manage",{t("room_id"),t("name"),i("capacity")},false},
+        {"Submit panel","panel-apply","staff.shift.read",{t("application"),t("title"),t("description"),i("minutes")},false},
+        {"Review panel","panel-review","staff.program.manage",{t("application"),b("approve")},false},
+        {"Schedule panel","panel-schedule","staff.program.manage",{t("item_id"),t("application"),t("room"),t("starts"),t("ends")},false},
+        {"Publish panel","panel-publish","staff.program.manage",{t("item_id"),i("revision")},false},
+        {"Cancel panel","panel-cancel","staff.program.manage",{t("item_id"),i("revision")},false},
+        {"Vendor administration","vendor-admin","staff.vendor.manage",{},false},
+        {"Create vendor pool","vendor-pool","staff.vendor.manage",{t("pool"),t("name"),i("capacity"),i("fee")},false},
+        {"Apply for vendor","vendor-apply","staff.shift.read",{t("application"),t("pool"),t("name"),t("kind"),i("booths")},false},
+        {"Review vendor","vendor-review","staff.vendor.manage",{t("application"),b("approve")},false},
+        {"Publish approved vendor","vendor-publish","staff.vendor.manage",{t("application")},false},
+        {"Cancel vendor","vendor-cancel","staff.vendor.manage",{t("application")},false},
+        {"Check vendor settlement eligibility","vendor-verify","staff.vendor.manage",{t("application")},true},
+        {"Lookup attendee","desk:lookup","reg.attendee.lookup",{t("resource_id"),t("operation_id")},true},
+        {"Adjust registration name","desk:adjust","reg.registration.manage",{t("resource_id"),t("display_name"),i("expected_revision"),t("operation_id")},true},
+        {"Cancel pending order","desk:cancel-pending","reg.registration.manage",{t("resource_id"),t("operation_id")},true},
+        {"Check in scanned badge","desk:checkin","reg.badge.checkin",{t("resource_id"),s("credential"),t("operation_id")},true},
+        {"Reissue badge for print","desk:reissue","reg.badge.reprint",{t("resource_id"),t("request_id"),t("operation_id")},true},
+        {"Privacy review queue","privacy-queue","reg.registration.manage",{t("operation_id")},true},
+        {"Record privacy recommendation","desk:privacy-review","reg.registration.manage",{t("resource_id"),t("decision"),t("operation_id")},true},
+        {"Current reconciliation","finance","reg.finance.read",{},true},
+        {"Request synthetic refund","desk:refund-request","reg.refund.request",{t("resource_id"),t("payment_id"),i("amount_minor"),t("operation_id")},true},
+        {"Approve synthetic refund","desk:refund-approve","reg.refund.execute",{t("resource_id"),t("operation_id")},true},
+        {"Execute approved synthetic refund","desk:refund-execute","reg.refund.execute",{t("resource_id"),t("operation_id")},true},
+        {"Request synthetic roster export","desk:export-request","reg.export.private",{t("resource_id"),t("operation_id")},true},
+        {"Approve synthetic roster export","desk:export-approve","reg.export.private",{t("resource_id"),t("operation_id")},true},
+        {"Read approved one-time roster","desk:export","reg.export.private",{t("resource_id"),t("operation_id")},true},
+        {"Submit safety incident","incident-report","",{t("incident"),t("severity"),t("summary"),t("detail")},false},
+        {"Restricted incident queue","incident-queue","staff.incident.read",{i("limit")},false},
+        {"Read restricted incident","incident-read","staff.incident.read",{t("incident")},false},
+        {"Transition safety incident","incident-transition","staff.incident.manage",{t("incident"),i("revision"),t("target")},false},
+        {"Publish event","event-publish","staff.event.publish",{i("revision")},false},
+        {"Request staff invitation","invite-request","staff.membership.grant",{t("subject"),t("role"),i("expires")},false},
+        {"Approve staff invitation","invite-approve","staff.membership.grant",{t("request_id")},false},
+        {"Issue approved invitation","invite-issue","staff.membership.grant",{t("request_id")},false},
+        {"Offboard membership","offboard","staff.membership.revoke",{t("membership_id")},false}
+    };return registry;
+}
+bool allowed(const WorkspaceAction& action,const Context& c){return action.permission.empty()||c.hints.contains(action.permission);}
+Object parse_fields(const WorkspaceAction& a,const std::vector<std::string>& values){
+    if(values.size()!=a.fields.size())throw std::invalid_argument("Invalid fields");
+    Object result;for(std::size_t idx=0;idx<values.size();++idx){
+        const auto& f=a.fields[idx];const auto& value=values[idx];if(value.empty()||value.size()>4096)throw std::invalid_argument("Missing or oversized field");
+        if(f.kind==K::integer){
+            std::int64_t n=0;auto r=std::from_chars(value.data(),value.data()+value.size(),n);
+            if(r.ec!=std::errc{}||r.ptr!=value.data()+value.size()||n<0||n>9007199254740991LL)throw std::invalid_argument("Invalid integer");
+            result.emplace(f.name,Json{n});
+        }else if(f.kind==K::boolean){
+            if(value!="true"&&value!="false")throw std::invalid_argument("Use true or false");
+            result.emplace(f.name,Json{value=="true"});
+        }else result.emplace(f.name,Json{value});
+    }return result;
+}
+namespace {
+void render(const Json& value,std::string& out,int depth,std::size_t limit){
+    if(out.size()>=limit||depth>7)return;
+    std::string indent(static_cast<std::size_t>(depth*2),' ');
+    if(auto o=std::get_if<Object>(&value.value)){for(const auto& [k,v]:*o){if(out.size()>=limit)break;out+=indent+k+": ";if(std::holds_alternative<Object>(v.value)||std::holds_alternative<Array>(v.value))out+="\r\n";render(v,out,depth+1,limit);}}
+    else if(auto a=std::get_if<Array>(&value.value)){if(a->empty())out+="(none)\r\n";for(const auto& v:*a){if(out.size()>=limit)break;out+=indent+"- ";if(std::holds_alternative<Object>(v.value))out+="\r\n";render(v,out,depth+1,limit);}}
+    else if(auto s=std::get_if<std::string>(&value.value))out+=s->substr(0,4096)+"\r\n";
+    else out+=encode_json(value)+"\r\n";
+}
+}
+std::string present(const Json& v,std::size_t limit){std::string out;render(v,out,0,limit);if(out.size()>limit)out.resize(limit);return out;}
+Json WorkspaceActions::invoke(const WorkspaceAction& a,const Object& fields,DeskProof p){
+    if(a.reg&&p.reg.empty())throw std::invalid_argument("Reg proof required");
+    if(a.command.starts_with("logistics:")){
+        auto route="/staff/v1/orgs/"+scope_.org+"/events/"+scope_.event+"/logistics/"+a.command.substr(10);
+        return parse_json(a.command=="logistics:dashboard"?logistics_.get(route,p.staff):logistics_.post(route,encode_json(Json{fields}),p.staff));
+    }
+    if(a.command=="privacy-queue")return console_.desk(scope_,"privacy-queue",scope_.event,{},fields.at("operation_id").as<std::string>(),p.staff,p.reg);
+    if(a.command.starts_with("desk:")){
+        auto body=fields;auto resource=body.at("resource_id").as<std::string>(),op=body.at("operation_id").as<std::string>();
+        body.erase("resource_id");body.erase("operation_id");
+        return console_.desk(scope_,a.command.substr(5),resource,body,op,p.staff,p.reg);
+    }
+    return console_.invoke(scope_,a.command,fields,p.staff,a.reg?p.reg:std::string_view{});
+}
+}
