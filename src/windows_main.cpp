@@ -12,6 +12,13 @@ int main(int argc,char** argv) {
         if(arg!="test"&&arg!="local"&&arg!="--diagnostics")return 2;
         lfc::desktop::Application app({arg=="test"?"test":"local"});
         if(arg=="--diagnostics"){std::cout<<app.diagnostics()<<'\n';return 0;}
+        if(arg=="test"||argc==1){
+            int choice=MessageBoxW(nullptr,L"Connect to a signed private synthetic LFC staff test bench? Select its public profile and independently confirm the Pi fingerprint. No production access.",L"LFC Staff Test",MB_YESNO|MB_ICONQUESTION);
+            if(choice==IDYES){
+                try{auto profile=lfc::bench::import_profile(nullptr,"staff-windows");if(profile){lfc::desktop::Application test({"test"});return lfc::desktop::run_fixture_workspace(test,lfc::desktop::from_bench(std::move(profile)));}}
+                catch(...){MessageBoxW(nullptr,L"Test profile denied or unavailable. No connection was made.",L"LFC Staff",MB_OK|MB_ICONERROR);}
+            }
+        }
         return lfc::desktop::run_window(app);
     }catch(...){return 2;}
 }

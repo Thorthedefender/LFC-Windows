@@ -3,13 +3,16 @@
 #include "../api/workspace_actions.hpp"
 #include "../offline/queue.hpp"
 #include <filesystem>
+#include "../bench/bench_import.hpp"
 namespace lfc::desktop {
 struct FixtureConfig {
     std::string console_origin,logistics_origin,offline_origin;
     api::Scope scope;
     std::int64_t epoch,created_ms;
     std::filesystem::path cache_root;
+    std::shared_ptr<bench::BenchTls> bench_session{};
 };
 FixtureConfig load_fixture(const std::filesystem::path&);
+FixtureConfig from_bench(std::shared_ptr<bench::BenchTls>);
 int run_fixture_workspace(Application&,FixtureConfig);
 }
