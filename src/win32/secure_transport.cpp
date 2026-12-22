@@ -14,13 +14,15 @@ WinHttpTransport::WinHttpTransport(std::string origin){
     if(!api::local_origin(origin))throw std::invalid_argument("Test TLS origin required");
     host_=L"127.0.0.1";port_=static_cast<unsigned short>(std::stoi(origin.substr(origin.rfind(':')+1)));
 }
-std::string WinHttpTransport::post(std::string_view path,std::string_view body,std::string_view proof,std::string_view reg){
+std::string WinHttpTransport::post(std::string_view path,std::string_view body,std::string_view proof,std::string_view reg){return request(false,path,body,proof,reg);}
+std::string WinHttpTransport::get(std::string_view path,std::string_view proof){return request(true,path,{},proof,{});}
+std::string WinHttpTransport::request(bool get,std::string_view path,std::string_view body,std::string_view proof,std::string_view reg){
     if(!api::safe_path(path)||!api::safe_proof(proof)||(!reg.empty()&&!api::safe_proof(reg))||body.size()>32768)throw std::invalid_argument("Invalid request");
     Handle session(WinHttpOpen(L"LFC-Windows/0.1",WINHTTP_ACCESS_TYPE_NO_PROXY,WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0));
     if(!session||!WinHttpSetTimeouts(session.get(),3000,3000,3000,5000))throw std::runtime_error("TLS unavailable");
     Handle connection(WinHttpConnect(session.get(),host_.c_str(),port_,0));if(!connection)throw std::runtime_error("TLS unavailable");
     std::wstring route=widen(path);
-    Handle request(WinHttpOpenRequest(connection.get(),L"POST",route.c_str(),nullptr,WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE));
+    Handle request(WinHttpOpenRequest(connection.get(),get?L"GET":L"POST",route.c_str(),nullptr,WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE));
     if(!request)throw std::runtime_error("TLS unavailable");
     DWORD noRedirect=WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
     if(!WinHttpSetOption(request.get(),WINHTTP_OPTION_REDIRECT_POLICY,&noRedirect,sizeof(noRedirect)))throw std::runtime_error("TLS policy unavailable");
