@@ -1,0 +1,29 @@
+"""Verify exact Foundation header consumption and portable diagnostic binary."""
+from pathlib import Path
+import json,shutil,subprocess,sys,tempfile
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"scripts"))
+from build import compile_build
+
+
+def run(candidate):
+    with tempfile.TemporaryDirectory() as temp:
+        root=Path(temp)
+        a,h1=compile_build(candidate,root/"a","portable")
+        b,h2=compile_build(candidate,root/"b","portable")
+        assert h1==h2 and a.read_bytes()==b.read_bytes()
+        info=json.loads(subprocess.check_output([str(a),"test"],text=True,timeout=5))
+        assert info=={"service":"LFC-Windows","version":"0.1.0-dev.1","foundation_version":"0.1.0-dev.18","profile":"test",
+                     "audience":"staff-only","authenticated":False,"network":"disabled"}
+        assert subprocess.run([str(a),"production"],capture_output=True,timeout=5).returncode==2
+        bad=root/"bad";shutil.copytree(candidate,bad)
+        with next(bad.glob("*-shared.zip")).open("ab") as stream:stream.write(b"tampered")
+        try:compile_build(bad,root/"reject","portable")
+        except ValueError:pass
+        else:raise AssertionError("Tamper not rejected")
+    print("Portable C++ compiler, reproducible binary, pinned Foundation, staff-only diagnostics and tamper denial passed. Native EXE not verified.")
+    return 0
+
+
+if __name__=="__main__":raise SystemExit(run(Path(sys.argv[1]).absolute()))
