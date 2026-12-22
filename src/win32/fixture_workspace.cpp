@@ -61,23 +61,31 @@ struct State {
     std::string device_id,staff,reg;
     std::optional<BadgePrintCredential> print;
     std::chrono::steady_clock::time_point start=std::chrono::steady_clock::now();
+    std::int64_t base_elapsed_ms=0;
     HWND title{},staff_label{},reg_label{},staff_edit{},reg_edit{},sign_in{},sign_out{},selector{},run{},newid{},output{},print_button{},badge_label{},badge_name{},offline_button{};
     std::array<HWND,6> labels{},fields{};
     std::vector<std::size_t> visible;
     std::future<std::string> pending;
-    bool busy=false,close_pending=false,active=true;
-    explicit State(Application& a,FixtureConfig f):app(a),cfg(std::move(f)),console_transport(cfg.console_origin),logistics_transport(cfg.logistics_origin),console(console_transport,fixture_console_contract),ui(console,logistics_transport,cfg.scope),session(console_transport,app.workspace()){}
-    std::int64_t now()const{return cfg.epoch+std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now()-start).count();}
+    bool busy=false,close_pending=false,active=true,offline_only=false;
+    explicit State(Application& a,FixtureConfig f):app(a),cfg(std::move(f)),console_transport(cfg.console_origin),logistics_transport(cfg.logistics_origin),console(console_transport,fixture_console_contract),ui(console,logistics_transport,cfg.scope),session(console_transport,app.workspace()){base_elapsed_ms=std::max<std::int64_t>(0,std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()-cfg.created_ms);}
+    std::int64_t now()const{return cfg.epoch+(base_elapsed_ms+std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count())/1000;}
     ~State(){if(pending.valid())pending.wait();clear();}
     void clear(){
         session.clear();wipe(staff);wipe(reg);if(print){wipe(print->credential);print.reset();}
-        queue.reset();storage.reset();crypto.reset();gateway.reset();offline_transport.reset();device_id.clear();
+        queue.reset();storage.reset();crypto.reset();gateway.reset();offline_transport.reset();device_id.clear();offline_only=false;
     }
 };
 void result(State& s,std::string_view text){SetWindowTextW(s.output,widen(text).c_str());}
 void clear_fields(State& s){for(HWND field:s.fields)if(field)SetWindowTextW(field,L"");SetWindowTextW(s.output,L"");}
 void list(State& s){
     SendMessageW(s.selector,CB_RESETCONTENT,0,0);s.visible.clear();
+    if(s.offline_only){
+        SendMessageW(s.selector,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"Recover previous encrypted test cache"));
+        s.visible.push_back(actions().size()+1);
+        SendMessageW(s.selector,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"Queue offline scan (pending only)"));
+        s.visible.push_back(actions().size()+2);
+        SendMessageW(s.selector,CB_SETCURSEL,0,0);return;
+    }
     if(!s.session.context())return;
     for(std::size_t i=0;i<actions().size();++i){const auto& a=actions()[i];if(allowed(a,*s.session.context())&&(!a.reg||!s.reg.empty())){
         SendMessageW(s.selector,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(widen(a.label).c_str()));s.visible.push_back(i);}}
@@ -94,7 +102,8 @@ void show_fields(State& s){
     if(choice&&*choice<actions().size())spec=actions()[*choice].fields;
     else if(choice){
         switch(*choice-actions().size()){
-        case 0:case 1:spec={{"device_id",InputKind::text}};break;
+        case 0:spec={{"device_id",InputKind::text}};break;
+        case 1:spec=s.offline_only?std::vector<InputField>{{"actor_id",InputKind::text},{"device_id",InputKind::text}}:std::vector<InputField>{{"device_id",InputKind::text}};break;
         case 2:spec={{"credential",InputKind::secret},{"operation_id",InputKind::text}};break;
         default:break;
         }
@@ -116,11 +125,11 @@ void sign_in(State& s){
         list(s);show_fields(s);result(s,"Verified synthetic staff session: "+s.session.context()->event_label+" / "+s.session.context()->role);
     }catch(...){signout(s);result(s,"Verified fixture staff session unavailable. Check local certificate, provider and scope.");}
 }
-void bind_offline(State& s,std::string device){
-    if(!offline::identifier(device)||!s.session.context()||s.cfg.cache_root.empty())throw std::invalid_argument("Invalid offline device");
+void bind_offline(State& s,std::string device,std::string actor){
+    if(!offline::identifier(device)||!offline::identifier(actor)||s.cfg.cache_root.empty())throw std::invalid_argument("Invalid offline device");
     std::filesystem::create_directories(s.cfg.cache_root);
     s.queue.reset();s.storage.reset();s.gateway.reset();s.offline_transport=std::make_unique<WinHttpTransport>(s.cfg.offline_origin);
-    offline::Device scope{s.cfg.scope,s.session.context()->actor,device};
+    offline::Device scope{s.cfg.scope,actor,device};
     s.gateway=std::make_unique<offline::Gateway>(*s.offline_transport,scope);s.crypto=std::make_unique<offline::DpapiCrypto>();
     auto file=s.cfg.cache_root/widen(device+".lfc");
     s.storage=std::make_unique<offline::FileStorage>(file);s.queue=std::make_unique<offline::VenueQueue>(scope,*s.crypto,*s.storage);s.device_id=device;
@@ -128,12 +137,18 @@ void bind_offline(State& s,std::string device){
 std::string run_offline(State& s,std::size_t operation,std::vector<std::string>& values){
     DeskProof proofs{s.staff,s.reg};
     if(operation==0||operation==1){
-        bind_offline(s,values.at(0));
+        if(s.offline_only){
+            if(operation!=1)throw std::runtime_error("Online authorization required");
+            bind_offline(s,values.at(1),values.at(0));
+        }else{
+            if(!s.session.context())throw std::runtime_error("Online authorization required");
+            bind_offline(s,values.at(0),s.session.context()->actor);
+        }
         if(operation==0){
             if(s.storage->exists())throw std::runtime_error("Recover existing cache instead");
             if(s.gateway->enroll(proofs)!="enrolled")throw std::runtime_error("Enrollment denied");
             auto data=s.gateway->lease(300,proofs);s.queue->create(data,s.now());
-            return "Verified five-minute fixture offline cache created. Scans remain pending.";
+            return "Verified five-minute fixture offline cache created. Actor: "+s.session.context()->actor+"; device: "+s.device_id+". Record these synthetic IDs for isolated offline recovery. Scans remain pending.";
         }
         s.queue->load();return "Encrypted cache recovered. Pending: "+std::to_string(s.queue->pending());
     }
@@ -142,6 +157,7 @@ std::string run_offline(State& s,std::size_t operation,std::vector<std::string>&
         auto op=s.queue->scan(values.at(0),values.at(1),s.now());
         return op?("Local receipt: "+op->status+"; "+op->id):"No current eligible cached match. No admission confirmed.";
     }
+    if(operation>=3&&s.offline_only)throw std::runtime_error("Fresh online authorization required");
     if(operation==3)return "Authoritative reconciliation complete; still pending: "+std::to_string(s.queue->sync(*s.gateway,proofs));
     if(operation==4){
         if(s.gateway->revoke(proofs)!="revoked")throw std::runtime_error("Revocation denied");
@@ -150,18 +166,18 @@ std::string run_offline(State& s,std::size_t operation,std::vector<std::string>&
     throw std::invalid_argument("Invalid offline action");
 }
 void enable_controls(State& s,bool enabled){
-    for(HWND control:{s.staff_edit,s.reg_edit,s.sign_in,s.sign_out,s.selector,s.run,s.newid,s.badge_name,s.print_button})EnableWindow(control,enabled);
+    for(HWND control:{s.staff_edit,s.reg_edit,s.sign_in,s.sign_out,s.selector,s.run,s.newid,s.badge_name,s.print_button,s.offline_button})EnableWindow(control,enabled);
     for(HWND control:s.fields)EnableWindow(control,enabled);
     if(enabled){EnableWindow(s.run,selected(s).has_value());EnableWindow(s.newid,selected(s).has_value());EnableWindow(s.print_button,s.print.has_value());}
 }
 void run(State& s){
     if(s.busy)return;
-    if(!s.session.current(s.now())){signout(s);return;}
+    if(!s.offline_only&&!s.session.current(s.now())){signout(s);return;}
     auto idx=selected(s);if(!idx)return;
     if(s.print){wipe(s.print->credential);s.print.reset();EnableWindow(s.print_button,FALSE);}
     std::vector<std::string> values;
     try{
-        std::size_t count=*idx<actions().size()?actions()[*idx].fields.size():(*idx-actions().size()<2?1:*idx-actions().size()==2?2:0);
+        std::size_t count=*idx<actions().size()?actions()[*idx].fields.size():(*idx-actions().size()==1&&s.offline_only?2:*idx-actions().size()<2?1:*idx-actions().size()==2?2:0);
         for(std::size_t i=0;i<count;++i){values.push_back(get(s.fields[i]));if(SendMessageW(s.fields[i],EM_GETPASSWORDCHAR,0,0))SetWindowTextW(s.fields[i],L"");}
         if(*idx<actions().size()&&!allowed(actions()[*idx],*s.session.context()))throw std::runtime_error("Role denied");
         s.busy=true;enable_controls(s,false);result(s,"Waiting for verified owning provider response…");
@@ -189,7 +205,7 @@ void layout(HWND w,State& s){
     move(s.title,margin,y,width,px(28));y+=px(32);
     move(s.staff_label,margin,y,lab,edit);move(s.staff_edit,margin+lab+gap,y,width-lab-gap,edit);y+=edit+gap;
     move(s.reg_label,margin,y,lab,edit);move(s.reg_edit,margin+lab+gap,y,width-lab-gap,edit);y+=edit+gap;
-    move(s.sign_in,margin,y,px(120),px(30));move(s.sign_out,margin+px(126),y,px(120),px(30));y+=px(36);
+    move(s.sign_in,margin,y,px(120),px(30));move(s.sign_out,margin+px(126),y,px(120),px(30));move(s.offline_button,margin+px(252),y,px(200),px(30));y+=px(36);
     move(s.selector,margin,y,width,px(220));y+=px(34);
     const bool two=width>=px(620);
     int cell=two?(width-gap)/2:width,small_label=two?px(105):lab;
@@ -213,7 +229,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         s->staff_label=child(w,L"STATIC",L"Staff fixture proof",SS_LEFT);s->reg_label=child(w,L"STATIC",L"Reg fixture proof",SS_LEFT);
         s->staff_edit=child(w,L"EDIT",L"",WS_TABSTOP|ES_PASSWORD|ES_AUTOHSCROLL,201,WS_EX_CLIENTEDGE);s->reg_edit=child(w,L"EDIT",L"",WS_TABSTOP|ES_PASSWORD|ES_AUTOHSCROLL,202,WS_EX_CLIENTEDGE);
         SendMessageW(s->staff_edit,EM_SETLIMITTEXT,4096,0);SendMessageW(s->reg_edit,EM_SETLIMITTEXT,4096,0);
-        s->sign_in=child(w,L"BUTTON",L"Sign in",WS_TABSTOP,203);s->sign_out=child(w,L"BUTTON",L"Sign out",WS_TABSTOP,204);
+        s->sign_in=child(w,L"BUTTON",L"Sign in",WS_TABSTOP,203);s->sign_out=child(w,L"BUTTON",L"Sign out",WS_TABSTOP,204);s->offline_button=child(w,L"BUTTON",L"Offline cache recovery",WS_TABSTOP,206);
         s->selector=child(w,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL,205);
         for(std::size_t i=0;i<s->fields.size();++i){
             s->labels[i]=child(w,L"STATIC",L"",SS_LEFT);s->fields[i]=child(w,L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,210+static_cast<unsigned>(i),WS_EX_CLIENTEDGE);
@@ -232,7 +248,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         if(s->busy&&s->pending.valid()&&s->pending.wait_for(std::chrono::seconds(0))==std::future_status::ready){
             auto status=s->pending.get();s->busy=false;
             if(s->close_pending){DestroyWindow(w);return 0;}
-            if(!s->session.current(s->now()))signout(*s);
+            if(!s->offline_only&&!s->session.current(s->now()))signout(*s);
             else{enable_controls(*s,true);if(s->active)result(*s,status);else result(*s,"Operation finished while inactive. Check current authority before continuing.");}
         }else if(!s->busy&&s->session.context()&&!s->session.current(s->now()))signout(*s);
         }return 0;
@@ -241,6 +257,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         switch(LOWORD(wp)){
         case 203:sign_in(*s);return 0;
         case 204:signout(*s);return 0;
+        case 206:signout(*s);s->offline_only=true;list(*s);show_fields(*s);result(*s,"Offline recovery only. Enter prior synthetic actor/device IDs and recover the DPAPI-protected cache. No new lease, data read, admission confirmation or reconciliation without fresh online authorization.");return 0;
         case 205:if(HIWORD(wp)==CBN_SELCHANGE)show_fields(*s);return 0;
         case 220:run(*s);return 0;
         case 221:{
@@ -272,9 +289,11 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
 }
 FixtureConfig load_fixture(const std::filesystem::path& path){
     auto value=parse_json(read_config(path));const auto& o=value.as<Object>();
-    if(o.size()!=7||o.at("profile").as<std::string>()!="synthetic-test")throw std::invalid_argument("Fixture only");
+    if(o.size()!=8||o.at("profile").as<std::string>()!="synthetic-test")throw std::invalid_argument("Fixture only");
     FixtureConfig cfg{o.at("console_origin").as<std::string>(),o.at("logistics_origin").as<std::string>(),o.at("offline_origin").as<std::string>(),
-        {o.at("org_id").as<std::string>(),o.at("event_id").as<std::string>()},o.at("fixture_epoch").as<std::int64_t>(),std::filesystem::absolute(path).parent_path()/"encrypted-device"};
+        {o.at("org_id").as<std::string>(),o.at("event_id").as<std::string>()},o.at("fixture_epoch").as<std::int64_t>(),o.at("fixture_created_epoch_ms").as<std::int64_t>(),std::filesystem::absolute(path).parent_path()/"encrypted-device"};
+    auto wall=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    if(cfg.created_ms<1||cfg.created_ms>wall+1000||wall-cfg.created_ms>86400000)throw std::invalid_argument("Expired fixture configuration");
     if(!local_origin(cfg.console_origin)||!local_origin(cfg.logistics_origin)||(!cfg.offline_origin.empty()&&!local_origin(cfg.offline_origin))||!offline::identifier(cfg.scope.org)||!offline::identifier(cfg.scope.event)||cfg.epoch<1)throw std::invalid_argument("Invalid fixture");
     return cfg;
 }

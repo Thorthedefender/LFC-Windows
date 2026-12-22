@@ -7,7 +7,7 @@ namespace lfc::desktop {
 struct FixtureConfig {
     std::string console_origin,logistics_origin,offline_origin;
     api::Scope scope;
-    std::int64_t epoch;
+    std::int64_t epoch,created_ms;
     std::filesystem::path cache_root;
 };
 FixtureConfig load_fixture(const std::filesystem::path&);

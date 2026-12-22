@@ -19,3 +19,5 @@ python scripts/test_package.py select --trusted-public-key /path/to/independentl
 ```
 
 Selection writes a verified current pointer only, never installs or launches. To roll back select the earlier exact verified staged version with its independently trusted test key; do not downgrade provider schemas or discard existing device receipts. Official Authenticode signed EXE/installer, trust anchor custody, update channels, production deployment and legal/compliance approval remain Thor's decisions. No external payment or data export; no automatic GitHub Actions.
+
+For an isolated offline restart, record the displayed synthetic actor/device IDs when the lease is issued. Use **Offline cache recovery**, enter only those IDs, load the current-user DPAPI-protected file, and queue scans as pending. No fresh online credentials are cached; no other staff operation is available. After reconnection sign in again with fresh same-actor proofs, load the same cache and reconcile. Expired/revoked cache cannot admit or enqueue; never treat a local match as authorized entry.

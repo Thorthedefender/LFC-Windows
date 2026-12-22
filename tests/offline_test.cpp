@@ -29,6 +29,17 @@ int main(int argc,char** argv){
     auto data=gateway.lease(300,p);
     assert(data.as<Object>().at("badges").as<Array>().size()==1);
     auto path=std::filesystem::path(argv[11])/"encrypted-device.lfc";
+    // A second lease is revoked while a candidate scan is queued; owning rejection invalidates cache.
+    Device revoked=device;revoked.id="aabbccdd-1234-4321-a123-abcde1235106";
+    Gateway revoked_gateway(transport,revoked);assert(revoked_gateway.enroll(p)=="enrolled");
+    OpenSslCrypto revoked_crypto(std::vector<unsigned char>(32,43));
+    FileStorage revoked_storage(std::filesystem::path(argv[11])/"revoked-device.lfc");
+    VenueQueue revoked_queue(revoked,revoked_crypto,revoked_storage);
+    revoked_queue.create(revoked_gateway.lease(300,p),1800000000);
+    assert(revoked_queue.scan(credential,"aabbccdd-1234-4321-a123-abcde1235107",1800000000)->status=="pending");
+    assert(revoked_gateway.revoke(p)=="revoked");
+    assert(revoked_queue.sync(revoked_gateway,p)==0);
+    assert(!revoked_queue.scan(credential,"aabbccdd-1234-4321-a123-abcde1235108",1800000000));
     OpenSslCrypto crypto(std::vector<unsigned char>(32,42));
     FileStorage storage(path);
     VenueQueue initial(device,crypto,storage);

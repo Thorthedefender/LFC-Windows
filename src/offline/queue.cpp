@@ -85,7 +85,9 @@ std::size_t VenueQueue::sync(Gateway& gateway,DeskProof proof){
         try{result=gateway.sync(next.at("lease"),Json{op},proof);}catch(const std::exception&){break;}
         const auto& r=result.as<Object>();keys(r,{"operation_id","status","code","revision"});
         if(str(r,"operation_id")!=str(op,"id")||!outcome(str(r,"status"),str(r,"code"),r.at("revision")))throw std::runtime_error("Invalid authoritative acknowledgement");
-        op["status"]=r.at("status");op["result_code"]=r.at("code");op["result_revision"]=r.at("revision");ops[i]=Json{op};next["operations"]=Json{ops};commit(std::move(next));
+        op["status"]=r.at("status");op["result_code"]=r.at("code");op["result_revision"]=r.at("revision");ops[i]=Json{op};next["operations"]=Json{ops};
+        if(str(r,"code")=="LEASE_REVOKED"||str(r,"code")=="LEASE_EXPIRED"){next["revoked"]=Json{true};next["badges"]=Json{Array{}};}
+        commit(std::move(next));
     }
     return pending();
 }
