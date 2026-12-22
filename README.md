@@ -1,6 +1,6 @@
 # LFC-Windows
 
-LFC **staff-only** native desktop client. Development 0.1.0-dev.6 (Transaction 006 Registration desk client). Windows UI scaffold uses native Win32 controls; portable C++20 core consumes the exact reviewed Foundation dev.18 presentation header. No attendee mode, credentials, production access, network calls or operational records. Actual target compilation and clean Windows smoke test are still required.
+LFC **staff-only** native desktop client. Development 0.1.0-dev.7 (Transaction 007 badge hardware adapters). Windows UI scaffold uses native Win32 controls; portable C++20 core consumes the exact reviewed Foundation dev.18 presentation header. No attendee mode, credentials, production access, network calls or operational records. Actual target compilation and clean Windows smoke test are still required.
 
 ```sh
 python scripts/build.py --candidate /path/to/foundation-candidate --output-dir dist/portable --mode portable
@@ -28,3 +28,5 @@ Portable staff workspace state checks compact/wide/scaling, lifecycle and denied
 - [006 registration desk client](docs/transactions/006-REG_DESK.md): typed lookup, correction, pending cancellation, reissue and check-in; provider-authoritative receipt/replay. Actual portable C++ integration, not a native GUI or live admission claim.
 
 The x64 **unsigned Windows EXE now cross-compiles** with the independently checksum-verified llvm-mingw toolchain (`config/windows-cross-toolchain.json`). Use `python tests/native_build.py /path/to/foundation-candidate /path/to/bin/x86_64-w64-mingw32-clang++` for reproducible PE and import checks. Static C++ runtime avoids private runtime DLL deployment. Windows device launch, input/accessibility and signed installer remain pending.
+
+- [007 QR and badge hardware evidence](docs/transactions/007-BADGE_HARDWARE.md): exact MIT QR encoder, real Reg-signed fixture independent ZBar decode, bounded keyboard-wedge capture, native print-dialog/GDI adapter. No physical printer/scanner test or live badge claim.

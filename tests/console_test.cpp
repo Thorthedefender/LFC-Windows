@@ -1,13 +1,14 @@
 #include "api/console.hpp"
 #include "api/operations.hpp"
 #include "api/desk.hpp"
+#include "hardware/badge.hpp"
 #include <cassert>
 #include <fstream>
 #include <sstream>
 
 std::string file(const char* path){std::ifstream s(path);std::ostringstream b;b<<s.rdbuf();return b.str();}
 int main(int argc,char** argv){
-    assert(argc==15);
+    assert(argc==17);
     lfc::api::CurlTransport transport(argv[1],argv[4]);
     lfc::api::ConsoleClient client(transport,file(argv[5]));
     lfc::api::Scope scope{argv[2],argv[3]};
@@ -49,7 +50,16 @@ int main(int argc,char** argv){
     auto badge=desk.reissue(found.result->badges[0].id,"aabbccdd-1234-4321-a123-abcde1234604","aabbccdd-1234-4321-a123-abcde1234605",proofs);
     assert(badge.result&&badge.result->revision==found.result->badges[0].revision+1);
     assert(desk.check_in("aabbccdd-1234-4321-a123-abcde1234606",file(argv[14]),"aabbccdd-1234-4321-a123-abcde1234607",proofs).result.value()=="revoked-or-unknown");
-    auto check=desk.check_in("aabbccdd-1234-4321-a123-abcde1234608",badge.result->credential,"aabbccdd-1234-4321-a123-abcde1234609",proofs);
+    auto layout=lfc::hardware::layout_badge(*badge.result,"Synthetic corrected");
+    assert(!layout.dark(0,0)&&!layout.dark(3,3)&&layout.dark(4,4));
+    auto pixels=lfc::hardware::raster(layout,5);int side=layout.modules*5;
+    {std::ofstream out(argv[15],std::ios::binary);out<<"P5\n"<<side<<" "<<side<<"\n255\n";out.write(reinterpret_cast<const char*>(pixels.data()),static_cast<std::streamsize>(pixels.size()));}
+    {std::ofstream out(argv[16],std::ios::binary);out<<badge.result->credential;}
+    lfc::hardware::ScanInput scanner;
+    for(char c:badge.result->credential)assert(!scanner.feed(c));
+    auto scanned=scanner.feed('\r');assert(scanned&&*scanned==badge.result->credential);
+    assert(!scanner.feed('\n'));for(int i=0;i<2049;++i)assert(!scanner.feed('X'));assert(!scanner.feed('\r'));
+    auto check=desk.check_in("aabbccdd-1234-4321-a123-abcde1234608",*scanned,"aabbccdd-1234-4321-a123-abcde1234609",proofs);
     assert(check.result.value()=="confirmed");
     assert(desk.check_in("aabbccdd-1234-4321-a123-abcde1234608",badge.result->credential,"aabbccdd-1234-4321-a123-abcde1234609",proofs).result.value()=="confirmed");
     assert(desk.check_in("aabbccdd-1234-4321-a123-abcde1234608",file(argv[14]),"aabbccdd-1234-4321-a123-abcde1234609",proofs).delivery=="conflict");
