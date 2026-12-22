@@ -1,6 +1,6 @@
 # LFC-Windows
 
-LFC **staff-only** native desktop client. Development 0.1.0-dev.2 (Transaction 002 portable layout/lifecycle and native controls). Windows UI scaffold uses native Win32 controls; portable C++20 core consumes the exact reviewed Foundation dev.18 presentation header. No attendee mode, credentials, production access, network calls or operational records. Actual target compilation and clean Windows smoke test are still required.
+LFC **staff-only** native desktop client. Development 0.1.0-dev.3 (Transaction 003 verified scoped Staff session client). Windows UI scaffold uses native Win32 controls; portable C++20 core consumes the exact reviewed Foundation dev.18 presentation header. No attendee mode, credentials, production access, network calls or operational records. Actual target compilation and clean Windows smoke test are still required.
 
 ```sh
 python scripts/build.py --candidate /path/to/foundation-candidate --output-dir dist/portable --mode portable
@@ -18,5 +18,6 @@ Run the EXE with `--diagnostics` for staff-only availability, then without argum
 - [Scope plan](docs/BUILD_SCOPE_PLAN.md)
 - [001 scaffold evidence](docs/transactions/001-WINDOWS_SCAFFOLD.md)
 - [002 workspace evidence](docs/transactions/002-WORKSPACE.md)
+- [003 Staff session and secure native adapters](docs/transactions/003-STAFF_SESSION.md)
 
-Portable staff workspace state checks compact/wide/scaling, lifecycle and denied navigation; Win32 source uses native reusable control layout, tab-order message loop, DPI and activation handlers. Actual OS compile, keyboard/dpi accessibility remain pending. Next 003 secure staff identity and device/session integration.
+Portable staff workspace state checks compact/wide/scaling, lifecycle and denied navigation; Win32 source uses native reusable control layout, tab-order message loop, DPI and activation handlers. Actual OS compile, keyboard/dpi accessibility remain pending. Actual portable C++ TLS session verifies current Staff MFA, scoped membership, role hints and expiry against independently pinned Staff dev.16. SessionController removes navigation on failure/expiry. Native WinHTTP verified TLS and user-bound Credential Manager source, not invoked/compiled in current environment. Run python tests/session_api.py with Foundation and Staff dev.16 artifacts (isolated libcurl development adapter). Next 004 typed operations APIs. No live token entry, storage, device enrollment or production sign-in yet.

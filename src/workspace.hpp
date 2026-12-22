@@ -10,8 +10,11 @@ struct Control {
     bool enabled;
 };
 
+class SessionController;
 class Workspace final {
+    friend class SessionController;
     presentation::StaffView view_;
+    void set_verified_availability(bool state){view_.availability(state);}
 public:
     void resize(unsigned width,unsigned scale) {view_.resize(width,scale);}
     void suspend() {view_.suspend();}
@@ -21,9 +24,10 @@ public:
     bool route(presentation::Route target) noexcept {return view_.navigate(target);}
     presentation::Lifecycle state() const noexcept {return view_.state();}
     std::string_view title() const noexcept {return view_.accessible_title();}
-    // This increment has no verified session provider. Navigation must remain unavailable.
+    // Only SessionController refreshes availability from actual owning provider evidence.
     std::array<Control,3> controls() const noexcept {
-        return {{{101,"Staff workspace",false},{102,"Operations",false},{103,"Close",view_.state()==presentation::Lifecycle::active}}};
+        bool available=view_.route()!=presentation::Route::none;
+        return {{{101,"Staff workspace",available},{102,"Operations",available},{103,"Close",view_.state()==presentation::Lifecycle::active}}};
     }
 };
 }
