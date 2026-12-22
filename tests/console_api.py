@@ -132,14 +132,14 @@ def run(candidate,staff_package,reg_package):
                                             lt=Thread(target=ls.serve_forever,daemon=True);lt.start()
                                             try:
                                                 token_files=[]
-                                                for i,secret in enumerate((staff_tokens[0],reg_tokens[0],reg_tokens[1])):
+                                                for i,secret in enumerate((staff_tokens[0],reg_tokens[0],reg_tokens[1],SecretValue(badge["credential"].encode()))):
                                                     file=root/("synthetic-proof-"+str(i));fd=os.open(file,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
                                                     with os.fdopen(fd,"wb") as f:f.write(secret.reveal_bytes())
                                                     token_files.append(str(file))
                                                 binary=root/"native-console-test"
-                                                sources=[str(ROOT/"src/api"/f) for f in ("json.cpp","transport_common.cpp","curl_transport.cpp","session.cpp","console.cpp","operations.cpp")]
+                                                sources=[str(ROOT/"src/api"/f) for f in ("json.cpp","transport_common.cpp","curl_transport.cpp","session.cpp","console.cpp","operations.cpp","desk.cpp")]
                                                 subprocess.run(["g++","-std=c++20","-Wall","-Wextra","-Werror","-I",str(ROOT/"src"),str(ROOT/"tests/console_test.cpp"),*sources,"-lcurl","-o",str(binary)],check=True,timeout=90)
-                                                subprocess.run([str(binary),f"https://127.0.0.1:{server.server_port}",org,e1,str(cert),str(ROOT/"config/staff-console-v1.json"),*token_files,attendee,f"https://127.0.0.1:{ls.server_port}",department,members[0],e2],check=True,timeout=30)
+                                                subprocess.run([str(binary),f"https://127.0.0.1:{server.server_port}",org,e1,str(cert),str(ROOT/"config/staff-console-v1.json"),*token_files[:3],attendee,f"https://127.0.0.1:{ls.server_port}",department,members[0],e2,token_files[3]],check=True,timeout=30)
                                             finally:server.shutdown();st.join(3);ls.shutdown();lt.join(3)
                                     finally:desk_server.shutdown();thread.join(3)
                             finally:ref.shutdown();ref_thread.join(3)

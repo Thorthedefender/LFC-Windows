@@ -1,6 +1,6 @@
 # LFC-Windows
 
-LFC **staff-only** native desktop client. Development 0.1.0-dev.5 (Transaction 005 Staff operations and logistics client). Windows UI scaffold uses native Win32 controls; portable C++20 core consumes the exact reviewed Foundation dev.18 presentation header. No attendee mode, credentials, production access, network calls or operational records. Actual target compilation and clean Windows smoke test are still required.
+LFC **staff-only** native desktop client. Development 0.1.0-dev.6 (Transaction 006 Registration desk client). Windows UI scaffold uses native Win32 controls; portable C++20 core consumes the exact reviewed Foundation dev.18 presentation header. No attendee mode, credentials, production access, network calls or operational records. Actual target compilation and clean Windows smoke test are still required.
 
 ```sh
 python scripts/build.py --candidate /path/to/foundation-candidate --output-dir dist/portable --mode portable
@@ -24,3 +24,7 @@ Run the EXE with `--diagnostics` for staff-only availability, then without argum
 Portable staff workspace state checks compact/wide/scaling, lifecycle and denied navigation; Win32 source uses native reusable control layout, tab-order message loop, DPI and activation handlers. Actual OS compile, keyboard/dpi accessibility remain pending. Actual portable C++ TLS session verifies current Staff MFA, scoped membership, role hints and expiry against independently pinned Staff dev.16. SessionController removes navigation on failure/expiry. Native WinHTTP verified TLS and user-bound Credential Manager source, not invoked/compiled in current environment. Run python tests/session_api.py with Foundation and Staff dev.16 artifacts (isolated libcurl development adapter). Actual portable typed console commands from reviewed Staff 1.1 contract, delegated Reg desk/reconciliation/privacy with independent separate same-actor proof. Actual independent Staff+Reg TLS tests using pinned Staff dev.17 / Reg dev.16. 005 typed dashboard/operational views included. No live token entry, storage, device enrollment or production sign-in yet.
 
 - [005 operational client evidence](docs/transactions/005-OPERATIONS.md): scoped typed directory, shifts, workboard and logistics dashboard against actual Staff development provider. WinHTTP GET adapter uses the OS trust store. Native UI wiring and target acceptance remain pending.
+
+- [006 registration desk client](docs/transactions/006-REG_DESK.md): typed lookup, correction, pending cancellation, reissue and check-in; provider-authoritative receipt/replay. Actual portable C++ integration, not a native GUI or live admission claim.
+
+The x64 **unsigned Windows EXE now cross-compiles** with the independently checksum-verified llvm-mingw toolchain (`config/windows-cross-toolchain.json`). Use `python tests/native_build.py /path/to/foundation-candidate /path/to/bin/x86_64-w64-mingw32-clang++` for reproducible PE and import checks. Static C++ runtime avoids private runtime DLL deployment. Windows device launch, input/accessibility and signed installer remain pending.
