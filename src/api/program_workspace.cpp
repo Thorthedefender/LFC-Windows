@@ -1,0 +1,121 @@
+#include "program_workspace.hpp"
+#include <algorithm>
+#include <set>
+#include <stdexcept>
+#include <sstream>
+#include <iomanip>
+
+namespace lfc::api {
+namespace {
+bool panel(std::string_view cmd){return cmd=="program-admin"||cmd.starts_with("panel-");}
+bool vendor(std::string_view cmd){return cmd=="vendor-admin"||cmd.starts_with("vendor-");}
+std::string permission(std::string_view cmd){return panel(cmd)?"staff.program.manage":"staff.vendor.manage";}
+bool id(std::string_view s){
+    if(s.size()!=36||s[14]!='4'||std::string_view("89ab").find(s[19])==std::string_view::npos)return false;
+    for(std::size_t i=0;i<s.size();++i){if(i==8||i==13||i==18||i==23){if(s[i]!='-')return false;}else if(std::string_view("0123456789abcdef").find(s[i])==std::string_view::npos)return false;}return true;
+}
+std::string fee(std::int64_t n){
+    std::ostringstream out;out<<"USD "<<n/100<<'.'<<std::setfill('0')<<std::setw(2)<<n%100<<" (allocation only, not settlement)";return out.str();
+}
+std::string title(const ProgramView& p,std::string_view application){
+    auto row=std::find_if(p.applications.begin(),p.applications.end(),[&](auto& a){return a.id==application;});return row==p.applications.end()?"Application "+std::string(application):row->title;
+}
+std::string room(const ProgramView& p,std::string_view id){
+    auto row=std::find_if(p.rooms.begin(),p.rooms.end(),[&](auto& room){return room.id==id;});return row==p.rooms.end()?"Room "+std::string(id):row->name;
+}
+std::string describe(const ProgramView& p){
+    std::string out=p.truncated?"Limited owning program projection (more rows exist).\r\n":"Current scoped program projection.\r\n";
+    out+="\r\nROOMS ("+std::to_string(p.rooms.size())+")\r\n";
+    for(auto& r:p.rooms)out+=r.name+" / capacity "+std::to_string(r.capacity)+"\r\n";
+    out+="\r\nAPPLICATIONS ("+std::to_string(p.applications.size())+")\r\n";
+    for(auto& a:p.applications)out+=a.title+" / "+a.state+" / "+std::to_string(a.minutes)+" min\r\n";
+    out+="\r\nSCHEDULE ("+std::to_string(p.items.size())+")\r\n";
+    for(auto& i:p.items)out+=title(p,i.application)+" / "+room(p,i.room)+" / "+i.state+" / revision "+std::to_string(i.revision)+"\r\n"+i.starts+" to "+i.ends+" UTC\r\n";
+    return out;
+}
+std::string describe(const VendorView& v){
+    std::string out=v.truncated?"Limited owning vendor projection (more rows exist).\r\n":"Current scoped vendor projection.\r\n";
+    out+="\r\nAPPLICATIONS ("+std::to_string(v.applications.size())+")\r\n";
+    for(auto& a:v.applications){out+=a.name+" / "+a.kind+" / review "+a.review_state+" / "+a.allocation.value_or("not allocated")+"\r\n";if(a.fee)out+=fee(*a.fee)+"\r\n";}
+    return out;
+}
+const ProgramChoice& by_value(const std::vector<ProgramChoice>& choices,std::string_view value){
+    auto row=std::find_if(choices.begin(),choices.end(),[&](const auto& c){return c.value==value;});if(row==choices.end())throw std::runtime_error("Select a registered current target");return *row;
+}
+}
+ProgramWorkspace::ProgramWorkspace(ConsoleClient& p,Context c):provider_(p,c.scope),context_(std::move(c)){}
+bool ProgramWorkspace::read_command(std::string_view c){return c=="program-admin"||c=="vendor-admin";}
+bool ProgramWorkspace::selection_command(std::string_view c){return c=="panel-review"||c=="panel-schedule"||c=="panel-publish"||c=="panel-cancel"||c=="vendor-review"||c=="vendor-publish"||c=="vendor-cancel"||c=="vendor-verify";}
+bool ProgramWorkspace::pick_field(std::string_view c,std::size_t i){return c=="panel-schedule"?(i==1||i==2):selection_command(c)&&i==0;}
+bool ProgramWorkspace::revision_field(std::string_view c,std::size_t i){return (c=="panel-publish"||c=="panel-cancel")&&i==1;}
+bool ProgramWorkspace::fresh(std::string_view c,std::int64_t now)const{
+    if(!context_.active(now)||!context_.hints.contains(permission(c)))return false;
+    return panel(c)?program_.has_value()&&now<program_until_:vendor(c)&&vendors_.has_value()&&now<vendor_until_;
+}
+void ProgramWorkspace::clear()noexcept{program_.reset();vendors_.reset();program_until_=vendor_until_=0;}
+void ProgramWorkspace::expire(std::int64_t now)noexcept{
+    if(!context_.active(now)||now>=program_until_){program_.reset();program_until_=0;}
+    if(!context_.active(now)||now>=vendor_until_){vendors_.reset();vendor_until_=0;}
+}
+std::string ProgramWorkspace::load(std::string_view c,std::string_view proof,const std::function<std::int64_t()>& clock){
+    if(!read_command(c)||!context_.active(clock())||!context_.hints.contains(permission(c)))throw std::runtime_error("Scoped projection denied");
+    if(panel(c)){program_.reset();program_until_=0;auto p=provider_.program(proof);if(!context_.active(clock()))throw std::runtime_error("Session expired");program_until_=std::min(context_.expires,clock()+30);program_=std::move(p);return describe(*program_);}
+    vendors_.reset();vendor_until_=0;auto v=provider_.vendors(proof);if(!context_.active(clock()))throw std::runtime_error("Session expired");vendor_until_=std::min(context_.expires,clock()+30);vendors_=std::move(v);return describe(*vendors_);
+}
+std::vector<ProgramChoice> ProgramWorkspace::choices(std::string_view c,std::size_t i,std::int64_t now)const{
+    std::vector<ProgramChoice> out;if(!pick_field(c,i)||!fresh(c,now))return out;
+    if(panel(c)){
+        const auto& p=*program_;if(p.truncated)return out;
+        if(c=="panel-schedule"&&i==2){for(auto& r:p.rooms)out.push_back({r.id,r.name+" / capacity "+std::to_string(r.capacity)});}
+        else if(c=="panel-review"||c=="panel-schedule"){
+            for(auto& a:p.applications){
+                bool eligible=c=="panel-review"?a.state=="pending":a.state=="approved"&&std::none_of(p.items.begin(),p.items.end(),[&](auto& item){return item.application==a.id;});
+                if(eligible)out.push_back({a.id,a.title+" / "+a.state+" / "+std::to_string(a.minutes)+" min"});
+            }
+        }else for(auto& item:p.items){
+            bool eligible=c=="panel-publish"?item.state=="scheduled":item.state=="scheduled"||item.state=="published";
+            if(eligible)out.push_back({item.id,title(p,item.application)+" / "+room(p,item.room)+" / "+item.state+" / rev "+std::to_string(item.revision)});
+        }
+    }else if(!vendors_->truncated)for(auto& a:vendors_->applications){
+        bool eligible=c=="vendor-review"?a.review_state=="pending":c=="vendor-publish"?a.review_state=="approved"&&a.allocation=="allocated"&&a.fee&&*a.fee==0:c=="vendor-cancel"?a.allocation=="allocated"||a.allocation=="published":(a.allocation=="allocated"||a.allocation=="published")&&a.fee&&*a.fee>0;
+        if(eligible)out.push_back({a.id,a.name+" / "+a.review_state+" / "+a.allocation.value_or("not allocated")});
+    }
+    return out;
+}
+std::string ProgramWorkspace::revision(std::string_view c,std::string_view selected,std::int64_t now)const{
+    if(!revision_field(c,1)||!fresh(c,now))throw std::runtime_error("Current program projection required");
+    auto offered=choices(c,0,now);by_value(offered,selected);
+    auto found=std::find_if(program_->items.begin(),program_->items.end(),[&](auto& item){return item.id==selected;});
+    if(found==program_->items.end())throw std::runtime_error("Unknown item");
+    return std::to_string(found->revision);
+}
+Object ProgramWorkspace::prepare(const WorkspaceAction& action,std::vector<std::string> values,std::int64_t now)const{
+    if(!selection_command(action.command)||!fresh(action.command,now)||!allowed(action,context_)||values.size()!=action.fields.size())throw std::runtime_error("Refresh scoped owning projection");
+    auto registered=std::find_if(actions().begin(),actions().end(),[&](const auto& x){return x.command==action.command;});
+    if(registered==actions().end()||registered->permission!=action.permission||registered->reg!=action.reg||registered->fields.size()!=action.fields.size())throw std::runtime_error("Unknown typed action");
+    for(std::size_t i=0;i<action.fields.size();++i)if(registered->fields[i].name!=action.fields[i].name||registered->fields[i].kind!=action.fields[i].kind)throw std::runtime_error("Unknown typed field");
+    for(std::size_t i=0;i<values.size();++i){
+        if(pick_field(action.command,i)){auto offered=choices(action.command,i,now);by_value(offered,values[i]);}
+        if(revision_field(action.command,i))values[i]=revision(action.command,values[0],now);
+    }
+    if(action.command=="panel-schedule"&&(!id(values[0])||!canonical_program_time(values[3])||!canonical_program_time(values[4])||values[3]>=values[4]))throw std::invalid_argument("Valid new item and UTC window required");
+    return parse_fields(action,values);
+}
+std::string ProgramWorkspace::review(const WorkspaceAction& a,const Object& fields,std::int64_t now)const{
+    if(!fresh(a.command,now))throw std::runtime_error("Refresh required");
+    std::string out=a.label+"\r\n";
+    for(std::size_t i=0;i<a.fields.size();++i){
+        const auto& f=a.fields[i];const auto& value=fields.at(f.name);
+        if(pick_field(a.command,i)){auto offered=choices(a.command,i,now);out+=by_value(offered,value.as<std::string>()).label+" ["+value.as<std::string>()+"]\r\n";}
+        else out+=f.name+": "+encode_json(value)+"\r\n";
+    }
+    return out+"\r\nConfirm this exact synthetic operation? Owning provider rechecks scope and state.";
+}
+std::string ProgramWorkspace::execute(WorkspaceActions& ui,const WorkspaceAction& a,const Object& fields,DeskProof proof,const std::function<std::int64_t()>& clock){
+    std::vector<std::string> values;for(auto& f:a.fields){const auto& v=fields.at(f.name);values.push_back(f.kind==InputKind::text?v.as<std::string>():encode_json(v));}
+    auto expected=prepare(a,values,clock());if(encode_json(Json{expected})!=encode_json(Json{fields}))throw std::runtime_error("Exact reviewed operation required");
+    // Every attempted mutation invalidates its observed projection, including uncertain results.
+    clear();
+    return present(ui.invoke(a,expected,proof));
+}
+}
