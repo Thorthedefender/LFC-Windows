@@ -1,12 +1,15 @@
 #include "window.hpp"
 #include <algorithm>
+#include <future>
+#include "fixture_update_config.hpp"
 
 namespace lfc::desktop {
 namespace {
 constexpr wchar_t CLASS_NAME[]=L"LFCStaffDesktop";
 struct State {
     Application* app;
-    HWND heading{},message{},workspace{},operations{},close{};
+    HWND heading{},message{},workspace{},operations{},close{},update{};
+    std::future<std::string> pending{};bool busy=false,closing=false;
     UINT dpi=96;
 };
 
@@ -30,6 +33,7 @@ void layout(HWND window,State& s) {
     MoveWindow(s.workspace,margin,y,button,height,TRUE);
     MoveWindow(s.operations,compact?margin:margin+button+gap,compact?y+height+gap:y,button,height,TRUE);
     MoveWindow(s.close,compact?margin:margin+2*(button+gap),compact?y+2*(height+gap):y,button,height,TRUE);
+    y+=compact?3*(height+gap):height+gap;MoveWindow(s.update,margin,y,w,height,TRUE);
 }
 
 LRESULT CALLBACK proc(HWND w,UINT message,WPARAM wp,LPARAM lp) {
@@ -46,9 +50,10 @@ LRESULT CALLBACK proc(HWND w,UINT message,WPARAM wp,LPARAM lp) {
         s->workspace=child(w,L"BUTTON",L"Staff workspace",WS_TABSTOP|BS_PUSHBUTTON,101);
         s->operations=child(w,L"BUTTON",L"Operations",WS_TABSTOP|BS_PUSHBUTTON,102);
         s->close=child(w,L"BUTTON",L"Close",WS_TABSTOP|BS_PUSHBUTTON,103);
-        if(!s->heading||!s->message||!s->workspace||!s->operations||!s->close)return -1;
+        s->update=child(w,L"BUTTON",L"Check signed staff update offer",WS_TABSTOP|BS_PUSHBUTTON,104);
+        if(!s->heading||!s->message||!s->workspace||!s->operations||!s->close||!s->update)return -1;
         EnableWindow(s->workspace,FALSE);EnableWindow(s->operations,FALSE);
-        SetFocus(s->close);layout(w,*s);return 0;
+        SetFocus(s->close);layout(w,*s);SetTimer(w,1,100,nullptr);return 0;
     case WM_SIZE:if(s&&s->close)layout(w,*s);return 0;
     case WM_DPICHANGED:
         if(s){s->dpi=HIWORD(wp);auto* r=reinterpret_cast<RECT*>(lp);
@@ -59,8 +64,16 @@ LRESULT CALLBACK proc(HWND w,UINT message,WPARAM wp,LPARAM lp) {
         if(s){try{auto& view=s->app->workspace();if(!wp&&view.state()==presentation::Lifecycle::active)view.suspend();
             else if(wp&&view.state()==presentation::Lifecycle::suspended)view.resume();}catch(...){}}
         return 0;
-    case WM_COMMAND:if(LOWORD(wp)==103){DestroyWindow(w);return 0;}break;
-    case WM_DESTROY:if(s)s->app->close();PostQuitMessage(0);return 0;
+    case WM_TIMER:if(s&&s->busy&&s->pending.valid()&&s->pending.wait_for(std::chrono::seconds(0))==std::future_status::ready){
+        auto report=s->pending.get();s->busy=false;
+        if(s->closing){DestroyWindow(w);return 0;}
+        EnableWindow(s->update,TRUE);std::wstring text(report.begin(),report.end());MessageBoxW(w,text.c_str(),L"Signed test update offer",MB_OK|MB_ICONINFORMATION);
+        return 0;}break;
+    case WM_COMMAND:if(LOWORD(wp)==103){if(s&&s->busy){s->closing=true;return 0;}DestroyWindow(w);return 0;}
+        if(s&&LOWORD(wp)==104&&!s->busy){s->busy=true;EnableWindow(s->update,FALSE);
+            try{s->pending=std::async(std::launch::async,[]{try{return lfc_fixture_update_check();}catch(...){return std::string("No verified current test update offer. Installation disabled.");}});}catch(...){s->busy=false;EnableWindow(s->update,TRUE);MessageBoxW(w,L"Test update unavailable.",L"Update offer",MB_OK);}return 0;}break;
+    case WM_CLOSE:if(s&&s->busy){s->closing=true;return 0;}break;
+    case WM_DESTROY:KillTimer(w,1);if(s)s->app->close();PostQuitMessage(0);return 0;
     default:break;
     }
     return DefWindowProcW(w,message,wp,lp);
