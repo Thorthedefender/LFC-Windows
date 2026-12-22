@@ -4,6 +4,8 @@
 #include <limits>
 #include <shlobj.h>
 #include "badge_printer.hpp"
+#include "desk_vault.hpp"
+#include "../api/desk_workspace.hpp"
 #include "fixture_contract.hpp"
 #include "fixture_update_config.hpp"
 #include "update_bench.hpp"
@@ -70,10 +72,16 @@ struct State {
     std::unique_ptr<offline::FileStorage> storage;
     std::unique_ptr<offline::VenueQueue> queue;
     std::string device_id,staff,reg;
+    std::unique_ptr<offline::DpapiCrypto> desk_crypto;
+    std::unique_ptr<offline::DeviceStorage> desk_storage;
+    std::unique_ptr<ReplacementJournal> desk_journal;
+    std::unique_ptr<DeskWorkspace> desk;
     std::optional<BadgePrintCredential> print;
+    std::string print_label;
+    std::int64_t print_until=0;
     std::chrono::steady_clock::time_point start=std::chrono::steady_clock::now();
     std::int64_t base_elapsed_ms=0;
-    HWND title{},staff_label{},reg_label{},staff_edit{},reg_edit{},sign_in{},sign_out{},selector{},run{},newid{},output{},print_button{},badge_label{},badge_name{},offline_button{},update_button{},stage_button{};
+    HWND title{},staff_label{},reg_label{},staff_edit{},reg_edit{},sign_in{},sign_out{},selector{},run{},newid{},output{},print_button{},badge_label{},badge_name{},offline_button{},update_button{},stage_button{},badge_select{};
     std::array<HWND,6> labels{},fields{};
     std::vector<std::size_t> visible;
     std::future<std::string> pending;
@@ -82,8 +90,10 @@ struct State {
     bool bench_active()const{return !cfg.bench_session||cfg.bench_session->active(bench::wall_seconds(),bench::monotonic_millis());}
     std::int64_t now()const{if(cfg.bench_session){try{return cfg.bench_session->fixture_clock(bench::wall_seconds(),bench::monotonic_millis());}catch(...){return 4102444800LL;}}return cfg.epoch+(base_elapsed_ms+std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count())/1000;}
     ~State(){if(pending.valid())pending.wait();clear();}
+    void clear_print(){if(print){wipe(print->credential);print.reset();}wipe(print_label);print_until=0;}
     void clear(){
-        session.clear();wipe(staff);wipe(reg);if(print){wipe(print->credential);print.reset();}
+        session.clear();wipe(staff);wipe(reg);clear_print();
+        desk.reset();desk_journal.reset();desk_storage.reset();desk_crypto.reset();
         queue.reset();storage.reset();crypto.reset();gateway.reset();offline_transport.reset();device_id.clear();offline_only=false;
     }
 };
@@ -109,8 +119,44 @@ void list(State& s){
     if(!s.visible.empty())SendMessageW(s.selector,CB_SETCURSEL,0,0);
 }
 std::optional<std::size_t> selected(State& s){auto index=SendMessageW(s.selector,CB_GETCURSEL,0,0);if(index==CB_ERR||static_cast<std::size_t>(index)>=s.visible.size())return std::nullopt;return s.visible[static_cast<std::size_t>(index)];}
+std::string command(State& s){auto choice=selected(s);return choice&&*choice<actions().size()?actions()[*choice].command:std::string{};}
+void configure_desk_controls(State& s){
+    auto cmd=command(s);const bool lookup=cmd=="desk:lookup",replace=cmd=="desk:reissue";
+    ShowWindow(s.badge_select,replace?SW_SHOW:SW_HIDE);
+    if(replace){
+        SendMessageW(s.badge_select,CB_RESETCONTENT,0,0);
+        if(s.desk&&s.desk->current()&&!s.desk->pending()){
+            for(const auto& b:s.desk->current()->badges){
+                auto label=widen(b.id+" / revision "+std::to_string(b.revision)+(b.checked_in?" / admitted":" / not admitted"));
+                SendMessageW(s.badge_select,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));
+            }
+            SendMessageW(s.badge_select,CB_SETCURSEL,0,0);
+        }
+        bool retry=s.desk&&s.desk->pending().has_value();
+        SetWindowTextW(s.run,retry?L"Retry exact replacement":L"Review replacement");
+        EnableWindow(s.badge_select,!s.busy&&!retry&&s.desk&&s.desk->can_prepare(s.now()));
+        EnableWindow(s.run,!s.busy&&s.desk&&(retry?s.desk->can_retry(s.now()):s.desk->can_prepare(s.now())&&s.desk->current()&&!s.desk->current()->badges.empty()));
+        EnableWindow(s.newid,FALSE);
+    }else if(lookup){
+        SetWindowTextW(s.run,L"Look up registration");EnableWindow(s.run,!s.busy&&s.desk&&s.desk->can_lookup(s.now()));
+        EnableWindow(s.newid,FALSE);
+    }else SetWindowTextW(s.run,L"Run test operation");
+    EnableWindow(s.print_button,!s.busy&&s.active&&s.print.has_value()&&s.now()<s.print_until);
+    SetWindowTextW(s.badge_name,s.print?widen(s.print_label).c_str():L"");
+}
+void initialize_desk(State& s){
+    if(!s.session.context())return;
+    if(s.cfg.bench_session){
+        try{
+            const auto& p=s.cfg.bench_session->profile();
+            s.desk_crypto=std::make_unique<offline::DpapiCrypto>();s.desk_storage=desk_vault(s.cfg.scope,p.device);
+            s.desk_journal=std::make_unique<ReplacementJournal>(*s.desk_crypto,*s.desk_storage,s.cfg.scope,s.session.context()->actor,p.device,p.fingerprint);
+        }catch(...){s.desk_journal.reset();s.desk_storage.reset();s.desk_crypto.reset();}
+    }
+    s.desk=std::make_unique<DeskWorkspace>(s.console,*s.session.context(),s.desk_journal.get());
+}
 void show_fields(State& s){
-    clear_fields(s);auto choice=selected(s);std::vector<InputField> spec;
+    clear_fields(s);auto choice=selected(s);auto cmd=command(s);std::vector<InputField> spec;
     if(choice&&*choice<actions().size())spec=actions()[*choice].fields;
     else if(choice){
         switch(*choice-actions().size()){
@@ -120,13 +166,22 @@ void show_fields(State& s){
         default:break;
         }
     }
+    if(cmd=="desk:lookup")spec={{"Registration reference",InputKind::text}};
+    else if(cmd=="desk:reissue")spec.clear();
+    else if(s.desk)s.desk->clear_lookup();
     for(std::size_t i=0;i<s.fields.size();++i){
         bool show=i<spec.size();ShowWindow(s.fields[i],show?SW_SHOW:SW_HIDE);ShowWindow(s.labels[i],show?SW_SHOW:SW_HIDE);
         SendMessageW(s.fields[i],EM_SETREADONLY,FALSE,0);
         if(show){SetWindowTextW(s.labels[i],widen(spec[i].name).c_str());SendMessageW(s.fields[i],EM_SETPASSWORDCHAR,spec[i].kind==InputKind::secret?L'●':0,0);
             if(s.cfg.bench_session&&spec[i].name=="device_id"){SetWindowTextW(s.fields[i],widen(s.cfg.bench_session->profile().device).c_str());SendMessageW(s.fields[i],EM_SETREADONLY,TRUE,0);}}
     }
-    EnableWindow(s.run,choice.has_value());EnableWindow(s.newid,choice.has_value());EnableWindow(s.print_button,s.print.has_value());
+    EnableWindow(s.run,choice.has_value());EnableWindow(s.newid,choice.has_value());configure_desk_controls(s);
+    if(cmd=="desk:reissue"&&s.desk){
+        if(s.desk->pending())result(s,s.desk->pending_reference());
+        else if(!s.desk->journal_ready())result(s,"Replacement disabled: protected journal unavailable. Read-only lookup remains available.");
+        else if(s.desk->current())result(s,describe_attendee(*s.desk->current())+"\r\nChoose a badge, then review the replacement.");
+        else result(s,"Look up the exact attendee registration reference before selecting a badge.");
+    }else if(cmd=="desk:lookup"&&s.desk&&s.desk->pending())result(s,s.desk->pending_reference());
 }
 void signout(State& s){
     s.clear();SetWindowTextW(s.staff_edit,L"");SetWindowTextW(s.reg_edit,L"");SetWindowTextW(s.badge_name,L"");list(s);show_fields(s);
@@ -140,6 +195,7 @@ void sign_in(State& s){
         s.busy=true;s.signing_in=true;enable_controls(s,false);result(s,"Verifying staff identity and event permissions…");
         s.pending=std::async(std::launch::async,[&s]{
             if(!s.session.refresh(s.cfg.scope,s.staff,s.now()))return std::string("Staff MFA/session denied. Check profile, provider and scope.");
+            initialize_desk(s);
             return std::string("Verified synthetic staff session: ")+s.session.context()->event_label+" / "+s.session.context()->role;
         });
     }catch(...){s.busy=false;s.signing_in=false;signout(s);enable_controls(s,true);result(s,"Verified fixture staff session unavailable.");}
@@ -185,16 +241,58 @@ std::string run_offline(State& s,std::size_t operation,std::vector<std::string>&
     throw std::invalid_argument("Invalid offline action");
 }
 void enable_controls(State& s,bool enabled){
-    for(HWND control:{s.staff_edit,s.reg_edit,s.sign_in,s.sign_out,s.selector,s.run,s.newid,s.badge_name,s.print_button,s.offline_button,s.update_button,s.stage_button})EnableWindow(control,enabled);
+    for(HWND control:{s.staff_edit,s.reg_edit,s.sign_in,s.sign_out,s.selector,s.run,s.newid,s.badge_name,s.print_button,s.offline_button,s.update_button,s.stage_button,s.badge_select})EnableWindow(control,enabled);
     for(HWND control:s.fields)EnableWindow(control,enabled);
-    if(enabled){EnableWindow(s.run,selected(s).has_value());EnableWindow(s.newid,selected(s).has_value());EnableWindow(s.print_button,s.print.has_value());}
+    if(enabled){EnableWindow(s.run,selected(s).has_value());EnableWindow(s.newid,selected(s).has_value());configure_desk_controls(s);}
 }
 void run(State& s){
     if(s.busy)return;
     if(!s.bench_active()){signout(s);result(s,"Signed test profile expired. Restart with a fresh profile.");return;}
     if(!s.offline_only&&!s.session.current(s.now())){signout(s);return;}
     auto idx=selected(s);if(!idx)return;
-    if(s.print){wipe(s.print->credential);s.print.reset();EnableWindow(s.print_button,FALSE);}
+    s.clear_print();EnableWindow(s.print_button,FALSE);
+    auto cmd=command(s);
+    if(cmd=="desk:lookup"||cmd=="desk:reissue"){
+        try{
+            if(!s.desk)throw std::runtime_error("Verified desk unavailable");
+            std::string attendee,badge,request,operation;
+            bool retry=s.desk->pending().has_value();
+            if(cmd=="desk:lookup"){
+                if(!s.desk->can_lookup(s.now()))throw std::runtime_error("Lookup unavailable");
+                attendee=get(s.fields[0]);operation=uuid();
+            }else{
+                std::wstring message;
+                if(retry){if(!s.desk->can_retry(s.now()))throw std::runtime_error("Recovery unavailable");message=widen(s.desk->pending_reference()+"\r\nRetry the same replacement?");}
+                else{
+                    if(!s.desk->can_prepare(s.now())||!s.desk->current())throw std::runtime_error("Lookup required");
+                    auto row=SendMessageW(s.badge_select,CB_GETCURSEL,0,0);const auto& badges=s.desk->current()->badges;
+                    if(row==CB_ERR||static_cast<std::size_t>(row)>=badges.size())throw std::runtime_error("Badge selection required");
+                    const auto& chosen=badges[static_cast<std::size_t>(row)];badge=chosen.id;request=uuid();operation=uuid();
+                    message=widen("Replace the owning Reg badge "+badge+" at observed revision "+std::to_string(chosen.revision)+"? Prior credential will be revoked; admission is not changed.");
+                }
+                if(MessageBoxW(GetAncestor(s.output,GA_ROOT),message.c_str(),L"Confirm synthetic badge replacement",MB_YESNO|MB_ICONWARNING)!=IDYES)return;
+            }
+            s.busy=true;enable_controls(s,false);result(s,"Waiting for verified owning provider response…");
+            s.pending=std::async(std::launch::async,[&s,cmd,attendee=std::move(attendee),badge=std::move(badge),request=std::move(request),operation=std::move(operation),retry]()->std::string{
+                try{
+                    DeskProof proofs{s.staff,s.reg};
+                    if(cmd=="desk:lookup"){
+                        auto row=s.desk->lookup(attendee,operation,proofs,s.now());
+                        if(!s.desk->valid(s.now())){s.desk->clear_lookup();return "Staff session expired; no retained result.";}
+                        return describe_attendee(row);
+                    }
+                    if(!retry)s.desk->prepare(badge,request,operation,s.now());
+                    auto confirmed=s.desk->submit(proofs,[&s]{return s.now();});
+                    s.print=std::move(confirmed.badge);s.print_label=std::move(confirmed.label);s.print_until=confirmed.expires_epoch;
+                    return "Owning provider confirmed replacement revision "+std::to_string(s.print->revision)+". Prior credential revoked; admission unchanged. Select printer within the confirmation window.";
+                }catch(...){
+                    auto pending=s.desk?s.desk->pending_reference():std::string{};
+                    return std::string("Owning provider or protected journal unavailable; no success inferred. ")+pending;
+                }
+            });
+        }catch(...){s.busy=false;enable_controls(s,true);result(s,"Lookup or exact replacement unavailable. Verify profile and authorized selection.");}
+        return;
+    }
     std::vector<std::string> values;
     try{
         std::size_t count=*idx<actions().size()?actions()[*idx].fields.size():(*idx-actions().size()==1&&s.offline_only?2:*idx-actions().size()<2?1:*idx-actions().size()==2?2:0);
@@ -206,11 +304,6 @@ void run(State& s){
             try{
                 if(idx>=actions().size())return run_offline(s,idx-actions().size(),values);
                 const auto& a=actions()[idx];auto fields=parse_fields(a,values);DeskProof proofs{s.staff,s.reg};
-                if(a.command=="desk:reissue"){
-                    RegistrationDesk desk(s.console,s.cfg.scope);auto r=desk.reissue(fields.at("resource_id").as<std::string>(),fields.at("request_id").as<std::string>(),fields.at("operation_id").as<std::string>(),proofs);
-                    if(r.result){s.print=std::move(*r.result);return "Reg reissued signed test badge revision "+std::to_string(s.print->revision)+". Operator may select a printer.";}
-                    return "Reissue delivery: "+r.delivery+"; no printable credential.";
-                }
                 return present(s.ui.invoke(a,fields,proofs));
             }catch(...){return "Owning provider denied or unavailable. No success inferred; check scope and preserve operation ID for reconciliation.";}
         });
@@ -234,6 +327,7 @@ void layout(HWND w,State& s){
         int x=margin+(two?static_cast<int>(i%2)*(cell+gap):0);
         int row=y+static_cast<int>(two?i/2:i)*(edit+gap);
         move(s.labels[i],x,row,small_label,edit);move(s.fields[i],x+small_label+gap,row,cell-small_label-gap,edit);
+        if(i==0)move(s.badge_select,x,row,cell,px(180));
     }
     y+=(two?3:6)*(edit+gap);
     move(s.run,margin,y,px(145),px(30));move(s.newid,margin+px(151),y,px(135),px(30));y+=px(36);
@@ -258,15 +352,16 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
             s->labels[i]=child(w,L"STATIC",L"",SS_LEFT);s->fields[i]=child(w,L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,210+static_cast<unsigned>(i),WS_EX_CLIENTEDGE);
             SendMessageW(s->fields[i],EM_SETLIMITTEXT,4096,0);
         }
+        s->badge_select=child(w,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL,225);
         s->run=child(w,L"BUTTON",L"Run test operation",WS_TABSTOP,220);s->newid=child(w,L"BUTTON",L"Fill blank IDs",WS_TABSTOP,221);
-        s->badge_label=child(w,L"STATIC",L"Badge print label",SS_LEFT);s->badge_name=child(w,L"EDIT",L"Synthetic attendee",WS_TABSTOP|ES_AUTOHSCROLL,222,WS_EX_CLIENTEDGE);SendMessageW(s->badge_name,EM_SETLIMITTEXT,100,0);
+        s->badge_label=child(w,L"STATIC",L"Badge print label",SS_LEFT);s->badge_name=child(w,L"EDIT",L"Synthetic attendee",WS_TABSTOP|ES_READONLY|ES_AUTOHSCROLL,222,WS_EX_CLIENTEDGE);SendMessageW(s->badge_name,EM_SETLIMITTEXT,100,0);
         s->print_button=child(w,L"BUTTON",L"Print reissued test badge",WS_TABSTOP,223);
         s->output=child(w,L"EDIT",L"Local test issuer only. No live access.",ES_MULTILINE|ES_READONLY|WS_VSCROLL|WS_TABSTOP,224,WS_EX_CLIENTEDGE);
         list(*s);show_fields(*s);layout(w,*s);SetTimer(w,1,100,nullptr);return 0;
     case WM_SIZE:if(s&&s->output)layout(w,*s);return 0;
     case WM_GETMINMAXINFO:{auto* info=reinterpret_cast<MINMAXINFO*>(lp);UINT dpi=GetDpiForWindow(w);if(!dpi)dpi=96;info->ptMinTrackSize.x=MulDiv(650,static_cast<int>(dpi),96);info->ptMinTrackSize.y=MulDiv(620,static_cast<int>(dpi),96);return 0;}
     case WM_DPICHANGED:{auto* suggested=reinterpret_cast<RECT*>(lp);SetWindowPos(w,nullptr,suggested->left,suggested->top,suggested->right-suggested->left,suggested->bottom-suggested->top,SWP_NOZORDER|SWP_NOACTIVATE);if(s)layout(w,*s);return 0;}
-    case WM_ACTIVATEAPP:if(s){s->active=wp!=0;if(!s->active&&s->output){SetWindowTextW(s->output,L"");for(HWND edit:s->fields)if(edit&&SendMessageW(edit,EM_GETPASSWORDCHAR,0,0))SetWindowTextW(edit,L"");}}return 0;
+    case WM_ACTIVATEAPP:if(s){s->active=wp!=0;if(!s->active&&s->output){SetWindowTextW(s->output,L"");if(!s->busy){s->clear_print();if(s->desk)s->desk->clear_lookup();configure_desk_controls(*s);}for(HWND edit:s->fields)if(edit&&SendMessageW(edit,EM_GETPASSWORDCHAR,0,0))SetWindowTextW(edit,L"");}}return 0;
     case WM_TIMER:if(s){
         if(s->busy&&s->pending.valid()&&s->pending.wait_for(std::chrono::seconds(0))==std::future_status::ready){
             auto status=s->pending.get();s->busy=false;
@@ -276,9 +371,10 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
                 enable_controls(*s,true);if(s->active)result(*s,status);return 0;}
             if(s->update_read){s->update_read=false;if(s->session.context()&&!s->session.current(s->now()))signout(*s);enable_controls(*s,true);if(s->active)result(*s,status);return 0;}
             if(!s->offline_only&&!s->session.current(s->now()))signout(*s);
-            else{enable_controls(*s,true);if(s->active)result(*s,status);else result(*s,"Operation finished while inactive. Check current authority before continuing.");}
+            else{if(!s->active){s->clear_print();if(s->desk)s->desk->clear_lookup();}enable_controls(*s,true);if(s->active)result(*s,status);else result(*s,"Operation finished while inactive. Check current authority before continuing.");}
         }else if(!s->busy&&!s->bench_active()){signout(*s);enable_controls(*s,false);result(*s,"Signed test profile expired. Restart with a fresh profile.");}
         else if(!s->busy&&s->session.context()&&!s->session.current(s->now()))signout(*s);
+        else if(!s->busy&&s->print&&s->now()>=s->print_until){s->clear_print();configure_desk_controls(*s);result(*s,"Print confirmation window ended. Attendee can refresh their own badge.");}
         }return 0;
     case WM_CLOSE:if(s&&s->busy){s->close_pending=true;result(*s,"Closing after the owning provider operation returns.");return 0;}break;
     case WM_COMMAND:if(!s||s->busy)break;try{
@@ -318,8 +414,11 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
                 if(create)SetWindowTextW(s->fields[i],widen(uuid()).c_str());
             }
             return 0;}
-        case 223:if(s->print&&s->session.current(s->now())){
-            auto badge=hardware::layout_badge(*s->print,get(s->badge_name));bool accepted=print_badge(w,badge);wipe(s->print->credential);s->print.reset();EnableWindow(s->print_button,FALSE);result(*s,accepted?"Submitted one test badge to selected print queue; physical print not confirmed.":"Print cancelled or unavailable. Reissue before retry.");}
+        case 223:if(s->print&&s->active&&s->session.current(s->now())&&s->bench_active()&&s->now()<s->print_until){
+            auto badge=hardware::layout_badge(*s->print,s->print_label);
+            auto deadline=s->print_until;bool accepted=print_badge(w,badge,[s,deadline]{return s->bench_active()&&s->session.current(s->now())&&s->now()<deadline;});
+            s->clear_print();configure_desk_controls(*s);
+            result(*s,accepted?"Submitted one provider-confirmed test badge to selected print queue; physical print not confirmed.":"Print cancelled, expired or unavailable. Attendee can refresh their own badge.");}
             return 0;
         }
     }catch(...){result(*s,"Test operation unavailable.");return 0;}break;
