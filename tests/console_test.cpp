@@ -2,13 +2,14 @@
 #include "api/operations.hpp"
 #include "api/desk.hpp"
 #include "hardware/badge.hpp"
+#include "api/program.hpp"
 #include <cassert>
 #include <fstream>
 #include <sstream>
 
 std::string file(const char* path){std::ifstream s(path);std::ostringstream b;b<<s.rdbuf();return b.str();}
 int main(int argc,char** argv){
-    assert(argc==17);
+    assert(argc==18);
     lfc::api::CurlTransport transport(argv[1],argv[4]);
     lfc::api::ConsoleClient client(transport,file(argv[5]));
     lfc::api::Scope scope{argv[2],argv[3]};
@@ -64,6 +65,32 @@ int main(int argc,char** argv){
     assert(desk.check_in("aabbccdd-1234-4321-a123-abcde1234608",badge.result->credential,"aabbccdd-1234-4321-a123-abcde1234609",proofs).result.value()=="confirmed");
     assert(desk.check_in("aabbccdd-1234-4321-a123-abcde1234608",file(argv[14]),"aabbccdd-1234-4321-a123-abcde1234609",proofs).delivery=="conflict");
     bool wrong_proof=false;try{desk.lookup(argv[9],"aabbccdd-1234-4321-a123-abcde1234610",{staff,wrong});}catch(const std::exception&){wrong_proof=true;}assert(wrong_proof);
+    std::string staff2=file(argv[17]);
+    lfc::api::ProgramVendor programming(client,scope);
+    const std::string room="aabbccdd-1234-4321-a123-abcde1234701",panel="aabbccdd-1234-4321-a123-abcde1234702",item="aabbccdd-1234-4321-a123-abcde1234703";
+    assert(programming.room(room,"Synthetic room",50,staff)=="created");
+    assert(programming.panel_apply(panel,"Synthetic panel","Fixture content",60,staff2)=="pending");
+    bool self_review=false;try{programming.panel_review(panel,true,staff2);}catch(const std::exception&){self_review=true;}assert(self_review);
+    assert(programming.panel_review(panel,true,staff)=="approved");
+    assert(programming.panel_schedule(item,panel,room,"2027-01-15T09:00:00.000Z","2027-01-15T10:00:00.000Z",staff)=="scheduled");
+    assert(programming.panel_publish(item,0,staff)=="published");
+    const std::string collision="aabbccdd-1234-4321-a123-abcde1234709";
+    assert(programming.panel_apply(collision,"Overlap panel","Fixture conflict",60,staff2)=="pending");
+    assert(programming.panel_review(collision,true,staff)=="approved");
+    assert(programming.panel_schedule("aabbccdd-1234-4321-a123-abcde1234710",collision,room,"2027-01-15T09:30:00.000Z","2027-01-15T10:30:00.000Z",staff)=="time-conflict");
+    auto program=programming.program(staff);assert(program.rooms.size()==1&&program.items.size()==1&&program.items[0].state=="published");
+    const std::string pool="aabbccdd-1234-4321-a123-abcde1234704",vendor="aabbccdd-1234-4321-a123-abcde1234705";
+    assert(programming.vendor_pool(pool,"Synthetic booth",1,0,staff)=="created");
+    assert(programming.vendor_apply(vendor,pool,"Synthetic artist","artist",1,staff2)=="pending");
+    assert(programming.vendor_review(vendor,true,staff)=="approved");
+    assert(programming.vendor_publish(vendor,staff)=="published");
+    assert(programming.vendors(staff).applications.at(0).name=="Synthetic artist");
+    const std::string stock="aabbccdd-1234-4321-a123-abcde1234706",loan="aabbccdd-1234-4321-a123-abcde1234707";
+    assert(ops.create_stock(stock,argv[11],"Synthetic radio",2,staff)=="created");
+    assert(ops.checkout_stock(loan,stock,argv[12],2,staff)=="checked-out");
+    assert(ops.dashboard(staff).inventory.at(0).available==0);
+    bool oversell=false;try{ops.checkout_stock("aabbccdd-1234-4321-a123-abcde1234708",stock,argv[12],1,staff);}catch(const std::exception&){oversell=true;}assert(oversell);
+    assert(ops.return_stock(loan,staff)=="returned");assert(ops.dashboard(staff).inventory.at(0).available==2);
     auto raw=lfc::api::encode_json(lfc::api::Json{lfc::api::Object{{"example",lfc::api::Json{std::string("quote \" slash \\ line\n")}}}});
     assert(lfc::api::parse_json(raw).as<lfc::api::Object>().at("example").as<std::string>()=="quote \" slash \\ line\n");
 }
