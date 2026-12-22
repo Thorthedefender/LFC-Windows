@@ -14,8 +14,8 @@ std::wstring wide(const std::string& s){
 }
 struct Printer {HDC dc{};HGLOBAL mode{},names{};~Printer(){if(dc)DeleteDC(dc);if(mode)GlobalFree(mode);if(names)GlobalFree(names);}};
 }
-bool print_badge(HWND owner,const hardware::BadgeLayout& badge){
-    if(!owner||badge.modules<29||badge.modules>185||badge.black.size()!=static_cast<std::size_t>(badge.modules*badge.modules))return false;
+bool print_badge(HWND owner,const hardware::BadgeLayout& badge,const std::function<bool()>& still_authorized){
+    if(!owner||!still_authorized||!still_authorized()||badge.modules<29||badge.modules>185||badge.black.size()!=static_cast<std::size_t>(badge.modules*badge.modules))return false;
     auto label=wide(badge.label);
     PRINTDLGW dlg{};dlg.lStructSize=sizeof(dlg);dlg.hwndOwner=owner;dlg.Flags=PD_RETURNDC|PD_NOPAGENUMS|PD_NOSELECTION|PD_USEDEVMODECOPIESANDCOLLATE|PD_DISABLEPRINTTOFILE|PD_HIDEPRINTTOFILE;dlg.nCopies=1;
     BOOL accepted=PrintDlgW(&dlg);Printer printer{dlg.hDC,dlg.hDevMode,dlg.hDevNames};if(!accepted||!printer.dc||dlg.nCopies!=1)return false;
@@ -24,7 +24,7 @@ bool print_badge(HWND owner,const hardware::BadgeLayout& badge){
     int margin=std::max(12,dpi/8),header=std::max(48,dpi/2),scale=std::min(w-2*margin,h-header-2*margin)/badge.modules;
     if(scale<std::max(3,dpi/50))return false;
     DOCINFOW doc{};doc.cbSize=sizeof(doc);doc.lpszDocName=L"LFC badge";
-    if(StartDocW(printer.dc,&doc)<=0)return false;
+    if(!still_authorized()||StartDocW(printer.dc,&doc)<=0)return false;
     if(StartPage(printer.dc)<=0){AbortDoc(printer.dc);return false;}
     RECT text{margin,margin,w-margin,margin+header/2};SetTextColor(printer.dc,RGB(0,0,0));SetBkMode(printer.dc,TRANSPARENT);
     DrawTextW(printer.dc,label.c_str(),static_cast<int>(label.size()),&text,DT_SINGLELINE|DT_CENTER|DT_VCENTER|DT_END_ELLIPSIS);

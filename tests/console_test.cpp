@@ -1,6 +1,10 @@
 #include "api/console.hpp"
 #include "api/operations.hpp"
 #include "api/desk.hpp"
+#include "api/desk_workspace.hpp"
+#include "offline/crypto.hpp"
+#include <filesystem>
+#include <stdexcept>
 #include "hardware/badge.hpp"
 #include "api/program.hpp"
 #include "api/finance.hpp"
@@ -11,8 +15,27 @@
 #include <sstream>
 
 std::string file(const char* path){std::ifstream s(path);std::ostringstream b;b<<s.rdbuf();return b.str();}
+class UnwritableJournal final:public lfc::offline::DeviceStorage {
+public:
+    bool exists()override{return false;}
+    std::string read()override{throw std::runtime_error("No record");}
+    void write(std::string_view)override{throw std::runtime_error("Test disk unavailable");}
+};
+class DropReceipt final:public lfc::api::Transport {
+    lfc::api::Transport& inner_;bool drop_=true;
+public:
+    explicit DropReceipt(lfc::api::Transport& inner):inner_(inner){}
+    std::string get(std::string_view path,std::string_view staff)override{return inner_.get(path,staff);}
+    std::string post(std::string_view path,std::string_view body,std::string_view staff,std::string_view reg)override{
+        auto response=inner_.post(path,body,staff,reg);
+        if(drop_&&path.ends_with("/console/desk")&&lfc::api::parse_json(body).as<lfc::api::Object>().at("action").as<std::string>()=="reissue"){
+            drop_=false;throw std::runtime_error("Test: provider response lost after commit");
+        }
+        return response;
+    }
+};
 int main(int argc,char** argv){
-    assert(argc==20);
+    assert(argc==21);
     lfc::api::CurlTransport transport(argv[1],argv[4]);
     lfc::api::ConsoleClient client(transport,file(argv[5]));
     lfc::api::Scope scope{argv[2],argv[3]};
@@ -51,8 +74,68 @@ int main(int argc,char** argv){
     assert(desk.adjust(argv[9],"Synthetic corrected",0,"aabbccdd-1234-4321-a123-abcde1234602",proofs).result.value()=="updated");
     auto again=desk.lookup(argv[9],"aabbccdd-1234-4321-a123-abcde1234603",proofs);
     assert(again.result&&again.result->name=="Synthetic corrected");
-    auto badge=desk.reissue(found.result->badges[0].id,"aabbccdd-1234-4321-a123-abcde1234604","aabbccdd-1234-4321-a123-abcde1234605",proofs);
+    // Admit the original badge, then replace it with a lost owning-provider
+    // acknowledgement. The next fresh exact session must recover the same IDs.
+    assert(desk.check_in("aabbccdd-1234-4321-a123-abcde1234630",file(argv[14]),"aabbccdd-1234-4321-a123-abcde1234631",proofs).result.value()=="confirmed");
+    auto state=std::filesystem::path(argv[20])/"replacement.lfc";
+    auto device=std::string("aabbccdd-1234-4321-a123-abcde1234632");
+    auto trust=std::string(64,'a');
+    lfc::offline::OpenSslCrypto crypto(std::vector<unsigned char>(32,0x5a));
+    const auto request="aabbccdd-1234-4321-a123-abcde1234604",operation="aabbccdd-1234-4321-a123-abcde1234605";
+    auto clock=[](){return std::int64_t(1800000000);};
+    {
+        lfc::offline::FileStorage storage(state);lfc::api::ReplacementJournal journal(crypto,storage,scope,context.actor,device,trust);
+        DropReceipt drop(transport);lfc::api::ConsoleClient wrapped(drop,file(argv[5]));
+        lfc::api::DeskWorkspace desk_work(wrapped,context,&journal);
+        auto exact=desk_work.lookup(argv[9],"aabbccdd-1234-4321-a123-abcde1234633",proofs,clock());
+        assert(exact.badges.size()==1&&exact.badges[0].checked_in&&desk_work.can_prepare(clock()));
+        desk_work.prepare(exact.badges[0].id,request,operation,clock());
+        assert(desk_work.pending()&&journal.load()==desk_work.pending()&&!desk_work.can_lookup(clock()));
+        bool lost=false;try{desk_work.submit(proofs,clock);}catch(const std::exception&){lost=true;}
+        assert(lost&&desk_work.can_retry(clock())&&journal.load()==desk_work.pending());
+        auto ciphertext=storage.read();assert(ciphertext.find(exact.name)==std::string::npos&&ciphertext.find(request)==std::string::npos&&ciphertext.find(staff)==std::string::npos);
+    }
+    {
+        lfc::offline::FileStorage storage(state);
+        lfc::api::ReplacementJournal wrong_actor(crypto,storage,scope,"aabbccdd-1234-4321-a123-abcde1234634",device,trust);
+        lfc::api::DeskWorkspace denied(client,context,&wrong_actor);
+        assert(!denied.journal_ready()&&!denied.can_retry(clock()));
+        lfc::offline::OpenSslCrypto bad_key(std::vector<unsigned char>(32,0x5b));
+        lfc::api::ReplacementJournal wrong_key(bad_key,storage,scope,context.actor,device,trust);
+        lfc::api::DeskWorkspace bad(client,context,&wrong_key);assert(!bad.journal_ready());
+    }
+    lfc::api::DeskResult<lfc::api::BadgePrintCredential> badge;
+    {
+        auto fresh=lfc::api::fetch_session(transport,scope,staff,clock());
+        lfc::offline::FileStorage storage(state);lfc::api::ReplacementJournal journal(crypto,storage,scope,fresh.actor,device,trust);
+        lfc::api::DeskWorkspace recovered(client,fresh,&journal);
+        assert(recovered.can_retry(clock())&&recovered.pending()->request==request&&recovered.pending()->operation==operation&&recovered.pending()->prior_revision==found.result->badges[0].revision);
+        auto confirmed=recovered.submit(proofs,clock);
+        assert(confirmed.badge.revision==found.result->badges[0].revision+1&&confirmed.expires_epoch>clock()&&confirmed.expires_epoch<=clock()+30);
+        assert(!recovered.pending()&&journal.load()&&!journal.load()->pending());
+        badge=lfc::api::DeskResult<lfc::api::BadgePrintCredential>{"responded",std::move(confirmed.badge)};
+    }
+    {
+        lfc::offline::FileStorage storage(state);auto previous=storage.read();
+        lfc::api::ReplacementJournal journal(crypto,storage,scope,context.actor,device,trust);lfc::api::DeskWorkspace reopened(client,context,&journal);
+        assert(reopened.journal_ready()&&reopened.can_lookup(clock())&&!reopened.can_retry(clock()));
+        auto altered=previous;altered.back()=static_cast<char>(altered.back()^1);storage.write(altered);
+        lfc::api::DeskWorkspace corrupt(client,context,&journal);assert(!corrupt.journal_ready()&&!corrupt.can_retry(clock()));
+        storage.write(previous);
+    }
+    bool wrong_scope=false;try{lfc::api::provider_credential_expiry(*badge.result,{scope.org,argv[13]},clock());}catch(const std::exception&){wrong_scope=true;}assert(wrong_scope);
+    bool expired=false;try{lfc::api::provider_credential_expiry(*badge.result,scope,clock()+86400*365);}catch(const std::exception&){expired=true;}assert(expired);
     assert(badge.result&&badge.result->revision==found.result->badges[0].revision+1);
+    {
+        UnwritableJournal storage;lfc::api::ReplacementJournal journal(crypto,storage,scope,context.actor,device,trust);
+        lfc::api::DeskWorkspace blocked(client,context,&journal);
+        auto current=blocked.lookup(argv[9],"aabbccdd-1234-4321-a123-abcde1234635",proofs,clock());
+        assert(current.badges.at(0).revision==badge.result->revision);
+        bool denied=false;try{blocked.prepare(current.badges[0].id,"aabbccdd-1234-4321-a123-abcde1234636","aabbccdd-1234-4321-a123-abcde1234637",clock());}catch(const std::exception&){denied=true;}
+        assert(denied&&!blocked.journal_ready()&&!blocked.can_retry(clock()));
+        auto unchanged=desk.lookup(argv[9],"aabbccdd-1234-4321-a123-abcde1234638",proofs);
+        assert(unchanged.result->badges[0].revision==badge.result->revision);
+    }
     assert(desk.check_in("aabbccdd-1234-4321-a123-abcde1234606",file(argv[14]),"aabbccdd-1234-4321-a123-abcde1234607",proofs).result.value()=="revoked-or-unknown");
     auto layout=lfc::hardware::layout_badge(*badge.result,"Synthetic corrected");
     assert(!layout.dark(0,0)&&!layout.dark(3,3)&&layout.dark(4,4));
@@ -64,8 +147,8 @@ int main(int argc,char** argv){
     auto scanned=scanner.feed('\r');assert(scanned&&*scanned==badge.result->credential);
     assert(!scanner.feed('\n'));for(int i=0;i<2049;++i)assert(!scanner.feed('X'));assert(!scanner.feed('\r'));
     auto check=desk.check_in("aabbccdd-1234-4321-a123-abcde1234608",*scanned,"aabbccdd-1234-4321-a123-abcde1234609",proofs);
-    assert(check.result.value()=="confirmed");
-    assert(desk.check_in("aabbccdd-1234-4321-a123-abcde1234608",badge.result->credential,"aabbccdd-1234-4321-a123-abcde1234609",proofs).result.value()=="confirmed");
+    assert(check.result.value()=="already-confirmed");
+    assert(desk.check_in("aabbccdd-1234-4321-a123-abcde1234608",badge.result->credential,"aabbccdd-1234-4321-a123-abcde1234609",proofs).result.value()=="already-confirmed");
     assert(desk.check_in("aabbccdd-1234-4321-a123-abcde1234608",file(argv[14]),"aabbccdd-1234-4321-a123-abcde1234609",proofs).delivery=="conflict");
     bool wrong_proof=false;try{desk.lookup(argv[9],"aabbccdd-1234-4321-a123-abcde1234610",{staff,wrong});}catch(const std::exception&){wrong_proof=true;}assert(wrong_proof);
     std::string staff2=file(argv[17]);
