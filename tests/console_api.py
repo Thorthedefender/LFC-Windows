@@ -7,6 +7,7 @@ from threading import Thread
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"scripts"))
 from consume_pin import parse_pin,verify_pin
+from qr_decode import decode_pgm
 
 
 def run(candidate,staff_package,reg_package):
@@ -138,8 +139,9 @@ def run(candidate,staff_package,reg_package):
                                                     token_files.append(str(file))
                                                 binary=root/"native-console-test"
                                                 sources=[str(ROOT/"src/api"/f) for f in ("json.cpp","transport_common.cpp","curl_transport.cpp","session.cpp","console.cpp","operations.cpp","desk.cpp")]
-                                                subprocess.run(["g++","-std=c++20","-Wall","-Wextra","-Werror","-I",str(ROOT/"src"),str(ROOT/"tests/console_test.cpp"),*sources,"-lcurl","-o",str(binary)],check=True,timeout=90)
-                                                subprocess.run([str(binary),f"https://127.0.0.1:{server.server_port}",org,e1,str(cert),str(ROOT/"config/staff-console-v1.json"),*token_files[:3],attendee,f"https://127.0.0.1:{ls.server_port}",department,members[0],e2,token_files[3]],check=True,timeout=30)
+                                                subprocess.run(["g++","-std=c++20","-Wall","-Wextra","-Werror","-I",str(ROOT/"src"),str(ROOT/"tests/console_test.cpp"),*sources,str(ROOT/"src/hardware/badge.cpp"),str(ROOT/"third_party/nayuki/qrcodegen.cpp"),"-lcurl","-o",str(binary)],check=True,timeout=90)
+                                                subprocess.run([str(binary),f"https://127.0.0.1:{server.server_port}",org,e1,str(cert),str(ROOT/"config/staff-console-v1.json"),*token_files[:3],attendee,f"https://127.0.0.1:{ls.server_port}",department,members[0],e2,token_files[3],str(root/"synthetic-qr.pgm"),str(root/"synthetic-qr.token")],check=True,timeout=30)
+                                                self.assertEqual(decode_pgm(root/"synthetic-qr.pgm"),(root/"synthetic-qr.token").read_bytes())
                                             finally:server.shutdown();st.join(3);ls.shutdown();lt.join(3)
                                     finally:desk_server.shutdown();thread.join(3)
                             finally:ref.shutdown();ref_thread.join(3)
