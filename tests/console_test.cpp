@@ -5,6 +5,7 @@
 #include "api/program.hpp"
 #include "api/finance.hpp"
 #include "api/safety.hpp"
+#include "api/workspace_actions.hpp"
 #include <cassert>
 #include <fstream>
 #include <sstream>
@@ -123,6 +124,14 @@ int main(int argc,char** argv){
     assert(ops.publish_notice(announcement,"Synthetic internal notice","No external delivery",staff)=="published");
     assert(ops.dashboard(staff).announcements.at(0).title=="Synthetic internal notice");
     assert(ops.retract_notice(announcement,staff)=="retracted");assert(ops.dashboard(staff).announcements.empty());
+    lfc::api::WorkspaceActions controls(client,logistics,scope);
+    const auto& registry=lfc::api::actions();
+    for(const auto& action:registry){
+        if(action.command=="directory"){assert(lfc::api::allowed(action,context));assert(controls.invoke(action,lfc::api::parse_fields(action,{}),proofs).as<lfc::api::Object>().at("items").as<lfc::api::Array>().size()==3);}
+        if(action.command=="logistics:dashboard"){assert(!lfc::api::present(controls.invoke(action,{},proofs)).empty());}
+        if(action.command=="incident-queue"){assert(!lfc::api::allowed(action,context));auto safety_context=lfc::api::fetch_session(transport,scope,safety_proof,1800000000);assert(lfc::api::allowed(action,safety_context));assert(controls.invoke(action,lfc::api::parse_fields(action,{"10"}),{safety_proof,{}}).as<lfc::api::Object>().at("incidents").as<lfc::api::Array>().empty());}
+        if(action.command=="privacy-queue"){assert(controls.invoke(action,lfc::api::parse_fields(action,{"aabbccdd-1234-4321-a123-abcde1234999"}),proofs).as<lfc::api::Object>().at("delivery").as<std::string>()=="responded");}
+    }
     auto raw=lfc::api::encode_json(lfc::api::Json{lfc::api::Object{{"example",lfc::api::Json{std::string("quote \" slash \\ line\n")}}}});
     assert(lfc::api::parse_json(raw).as<lfc::api::Object>().at("example").as<std::string>()=="quote \" slash \\ line\n");
 }

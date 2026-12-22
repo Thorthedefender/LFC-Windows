@@ -1,0 +1,291 @@
+#include "fixture_workspace.hpp"
+#include "secure_transport.hpp"
+#include "badge_printer.hpp"
+#include "fixture_contract.hpp"
+#include "../api/session_controller.hpp"
+#include "../hardware/badge.hpp"
+#include <objbase.h>
+#include <fstream>
+#include <sstream>
+#include <chrono>
+#include <algorithm>
+#include <memory>
+#include <future>
+
+namespace lfc::desktop {
+using namespace api;
+namespace {
+std::string read_config(const std::filesystem::path& path){
+    if(!std::filesystem::is_regular_file(path)||std::filesystem::file_size(path)>8192)throw std::invalid_argument("Invalid fixture configuration");
+    std::ifstream in(path,std::ios::binary);std::ostringstream text;text<<in.rdbuf();return text.str();
+}
+std::wstring widen(std::string_view s){
+    if(s.empty())return {};
+    int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s.data(),static_cast<int>(s.size()),nullptr,0);
+    if(n<1)throw std::invalid_argument("Invalid text");
+    std::wstring out(static_cast<std::size_t>(n),L'\0');
+    if(!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s.data(),static_cast<int>(s.size()),out.data(),n))throw std::invalid_argument("Invalid text");
+    return out;
+}
+std::string narrow(std::wstring_view s){
+    if(s.empty())return {};
+    int n=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,s.data(),static_cast<int>(s.size()),nullptr,0,nullptr,nullptr);
+    if(n<1)throw std::invalid_argument("Invalid text");
+    std::string out(static_cast<std::size_t>(n),'\0');
+    if(!WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,s.data(),static_cast<int>(s.size()),out.data(),n,nullptr,nullptr))throw std::invalid_argument("Invalid text");
+    return out;
+}
+std::string get(HWND e){
+    int n=GetWindowTextLengthW(e);if(n<0||n>4096)throw std::invalid_argument("Invalid input length");
+    std::wstring s(static_cast<std::size_t>(n+1),L'\0');GetWindowTextW(e,s.data(),n+1);s.resize(static_cast<std::size_t>(n));
+    auto out=narrow(s);if(!s.empty())SecureZeroMemory(s.data(),s.size()*sizeof(wchar_t));return out;
+}
+void wipe(std::string& s){if(!s.empty())SecureZeroMemory(s.data(),s.size());s.clear();}
+std::string uuid(){
+    GUID id{};if(FAILED(CoCreateGuid(&id)))throw std::runtime_error("Identifier unavailable");
+    wchar_t text[40]{};if(StringFromGUID2(id,text,40)!=39)throw std::runtime_error("Identifier unavailable");
+    std::string out=narrow(std::wstring_view(text+1,36));for(char& c:out)if(c>='A'&&c<='F')c=static_cast<char>(c-'A'+'a');return out;
+}
+HWND child(HWND parent,const wchar_t* kind,const wchar_t* text,DWORD style,unsigned id=0,DWORD ex=0){
+    return CreateWindowExW(ex,kind,text,WS_CHILD|WS_VISIBLE|style,0,0,0,0,parent,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),GetModuleHandleW(nullptr),nullptr);
+}
+struct State {
+    Application& app;FixtureConfig cfg;
+    WinHttpTransport console_transport,logistics_transport;
+    ConsoleClient console;WorkspaceActions ui;SessionController session;
+    std::unique_ptr<WinHttpTransport> offline_transport;
+    std::unique_ptr<offline::Gateway> gateway;
+    std::unique_ptr<offline::DpapiCrypto> crypto;
+    std::unique_ptr<offline::FileStorage> storage;
+    std::unique_ptr<offline::VenueQueue> queue;
+    std::string device_id,staff,reg;
+    std::optional<BadgePrintCredential> print;
+    std::chrono::steady_clock::time_point start=std::chrono::steady_clock::now();
+    HWND title{},staff_label{},reg_label{},staff_edit{},reg_edit{},sign_in{},sign_out{},selector{},run{},newid{},output{},print_button{},badge_label{},badge_name{},offline_button{};
+    std::array<HWND,6> labels{},fields{};
+    std::vector<std::size_t> visible;
+    std::future<std::string> pending;
+    bool busy=false,close_pending=false,active=true;
+    explicit State(Application& a,FixtureConfig f):app(a),cfg(std::move(f)),console_transport(cfg.console_origin),logistics_transport(cfg.logistics_origin),console(console_transport,fixture_console_contract),ui(console,logistics_transport,cfg.scope),session(console_transport,app.workspace()){}
+    std::int64_t now()const{return cfg.epoch+std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now()-start).count();}
+    ~State(){if(pending.valid())pending.wait();clear();}
+    void clear(){
+        session.clear();wipe(staff);wipe(reg);if(print){wipe(print->credential);print.reset();}
+        queue.reset();storage.reset();crypto.reset();gateway.reset();offline_transport.reset();device_id.clear();
+    }
+};
+void result(State& s,std::string_view text){SetWindowTextW(s.output,widen(text).c_str());}
+void clear_fields(State& s){for(HWND field:s.fields)if(field)SetWindowTextW(field,L"");SetWindowTextW(s.output,L"");}
+void list(State& s){
+    SendMessageW(s.selector,CB_RESETCONTENT,0,0);s.visible.clear();
+    if(!s.session.context())return;
+    for(std::size_t i=0;i<actions().size();++i){const auto& a=actions()[i];if(allowed(a,*s.session.context())&&(!a.reg||!s.reg.empty())){
+        SendMessageW(s.selector,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(widen(a.label).c_str()));s.visible.push_back(i);}}
+    if(!s.cfg.offline_origin.empty()&&!s.reg.empty()&&s.session.context()->hints.contains("reg.badge.checkin")){
+        std::size_t offset=0;for(const auto* n:{L"Offline enroll and lease",L"Offline load existing cache",L"Offline queue scan",L"Offline reconcile",L"Offline revoke"}){
+            SendMessageW(s.selector,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(n));s.visible.push_back(actions().size()+offset++);
+        }
+    }
+    if(!s.visible.empty())SendMessageW(s.selector,CB_SETCURSEL,0,0);
+}
+std::optional<std::size_t> selected(State& s){auto index=SendMessageW(s.selector,CB_GETCURSEL,0,0);if(index==CB_ERR||static_cast<std::size_t>(index)>=s.visible.size())return std::nullopt;return s.visible[static_cast<std::size_t>(index)];}
+void show_fields(State& s){
+    clear_fields(s);auto choice=selected(s);std::vector<InputField> spec;
+    if(choice&&*choice<actions().size())spec=actions()[*choice].fields;
+    else if(choice){
+        switch(*choice-actions().size()){
+        case 0:case 1:spec={{"device_id",InputKind::text}};break;
+        case 2:spec={{"credential",InputKind::secret},{"operation_id",InputKind::text}};break;
+        default:break;
+        }
+    }
+    for(std::size_t i=0;i<s.fields.size();++i){
+        bool show=i<spec.size();ShowWindow(s.fields[i],show?SW_SHOW:SW_HIDE);ShowWindow(s.labels[i],show?SW_SHOW:SW_HIDE);
+        if(show){SetWindowTextW(s.labels[i],widen(spec[i].name).c_str());SendMessageW(s.fields[i],EM_SETPASSWORDCHAR,spec[i].kind==InputKind::secret?L'●':0,0);}
+    }
+    EnableWindow(s.run,choice.has_value());EnableWindow(s.newid,choice.has_value());EnableWindow(s.print_button,s.print.has_value());
+}
+void signout(State& s){
+    s.clear();SetWindowTextW(s.staff_edit,L"");SetWindowTextW(s.reg_edit,L"");SetWindowTextW(s.badge_name,L"");list(s);show_fields(s);
+    result(s,"Signed out. No local protected result retained.");
+}
+void sign_in(State& s){
+    s.clear();try{
+        s.staff=get(s.staff_edit);s.reg=get(s.reg_edit);SetWindowTextW(s.staff_edit,L"");SetWindowTextW(s.reg_edit,L"");
+        if(!s.session.refresh(s.cfg.scope,s.staff,s.now()))throw std::runtime_error("Staff MFA/session denied");
+        list(s);show_fields(s);result(s,"Verified synthetic staff session: "+s.session.context()->event_label+" / "+s.session.context()->role);
+    }catch(...){signout(s);result(s,"Verified fixture staff session unavailable. Check local certificate, provider and scope.");}
+}
+void bind_offline(State& s,std::string device){
+    if(!offline::identifier(device)||!s.session.context()||s.cfg.cache_root.empty())throw std::invalid_argument("Invalid offline device");
+    std::filesystem::create_directories(s.cfg.cache_root);
+    s.queue.reset();s.storage.reset();s.gateway.reset();s.offline_transport=std::make_unique<WinHttpTransport>(s.cfg.offline_origin);
+    offline::Device scope{s.cfg.scope,s.session.context()->actor,device};
+    s.gateway=std::make_unique<offline::Gateway>(*s.offline_transport,scope);s.crypto=std::make_unique<offline::DpapiCrypto>();
+    auto file=s.cfg.cache_root/widen(device+".lfc");
+    s.storage=std::make_unique<offline::FileStorage>(file);s.queue=std::make_unique<offline::VenueQueue>(scope,*s.crypto,*s.storage);s.device_id=device;
+}
+std::string run_offline(State& s,std::size_t operation,std::vector<std::string>& values){
+    DeskProof proofs{s.staff,s.reg};
+    if(operation==0||operation==1){
+        bind_offline(s,values.at(0));
+        if(operation==0){
+            if(s.storage->exists())throw std::runtime_error("Recover existing cache instead");
+            if(s.gateway->enroll(proofs)!="enrolled")throw std::runtime_error("Enrollment denied");
+            auto data=s.gateway->lease(300,proofs);s.queue->create(data,s.now());
+            return "Verified five-minute fixture offline cache created. Scans remain pending.";
+        }
+        s.queue->load();return "Encrypted cache recovered. Pending: "+std::to_string(s.queue->pending());
+    }
+    if(!s.queue||!s.gateway)throw std::runtime_error("Load or create cache first");
+    if(operation==2){
+        auto op=s.queue->scan(values.at(0),values.at(1),s.now());
+        return op?("Local receipt: "+op->status+"; "+op->id):"No current eligible cached match. No admission confirmed.";
+    }
+    if(operation==3)return "Authoritative reconciliation complete; still pending: "+std::to_string(s.queue->sync(*s.gateway,proofs));
+    if(operation==4){
+        if(s.gateway->revoke(proofs)!="revoked")throw std::runtime_error("Revocation denied");
+        s.queue->mark_revoked();return "Device revoked by owning provider; cache invalidated. Pending receipts retained for review.";
+    }
+    throw std::invalid_argument("Invalid offline action");
+}
+void enable_controls(State& s,bool enabled){
+    for(HWND control:{s.staff_edit,s.reg_edit,s.sign_in,s.sign_out,s.selector,s.run,s.newid,s.badge_name,s.print_button})EnableWindow(control,enabled);
+    for(HWND control:s.fields)EnableWindow(control,enabled);
+    if(enabled){EnableWindow(s.run,selected(s).has_value());EnableWindow(s.newid,selected(s).has_value());EnableWindow(s.print_button,s.print.has_value());}
+}
+void run(State& s){
+    if(s.busy)return;
+    if(!s.session.current(s.now())){signout(s);return;}
+    auto idx=selected(s);if(!idx)return;
+    if(s.print){wipe(s.print->credential);s.print.reset();EnableWindow(s.print_button,FALSE);}
+    std::vector<std::string> values;
+    try{
+        std::size_t count=*idx<actions().size()?actions()[*idx].fields.size():(*idx-actions().size()<2?1:*idx-actions().size()==2?2:0);
+        for(std::size_t i=0;i<count;++i){values.push_back(get(s.fields[i]));if(SendMessageW(s.fields[i],EM_GETPASSWORDCHAR,0,0))SetWindowTextW(s.fields[i],L"");}
+        if(*idx<actions().size()&&!allowed(actions()[*idx],*s.session.context()))throw std::runtime_error("Role denied");
+        s.busy=true;enable_controls(s,false);result(s,"Waiting for verified owning provider response…");
+        s.pending=std::async(std::launch::async,[&s,idx=*idx,values=std::move(values)]() mutable -> std::string {
+            struct Wipe {std::vector<std::string>& values;~Wipe(){for(auto& value:values)wipe(value);}} cleanup{values};
+            try{
+                if(idx>=actions().size())return run_offline(s,idx-actions().size(),values);
+                const auto& a=actions()[idx];auto fields=parse_fields(a,values);DeskProof proofs{s.staff,s.reg};
+                if(a.command=="desk:reissue"){
+                    RegistrationDesk desk(s.console,s.cfg.scope);auto r=desk.reissue(fields.at("resource_id").as<std::string>(),fields.at("request_id").as<std::string>(),fields.at("operation_id").as<std::string>(),proofs);
+                    if(r.result){s.print=std::move(*r.result);return "Reg reissued signed test badge revision "+std::to_string(s.print->revision)+". Operator may select a printer.";}
+                    return "Reissue delivery: "+r.delivery+"; no printable credential.";
+                }
+                return present(s.ui.invoke(a,fields,proofs));
+            }catch(...){return "Owning provider denied or unavailable. No success inferred; check scope and preserve operation ID for reconciliation.";}
+        });
+    }catch(...){for(auto& value:values)wipe(value);s.busy=false;enable_controls(s,true);result(s,"Invalid or unavailable fixture operation.");}
+}
+void layout(HWND w,State& s){
+    RECT r{};GetClientRect(w,&r);UINT dpi=GetDpiForWindow(w);if(dpi==0)dpi=96;
+    auto px=[&](int n){return MulDiv(n,static_cast<int>(dpi),96);};
+    int margin=px(12),width=std::max(px(200),static_cast<int>(r.right)-2*margin),y=margin;
+    auto move=[&](HWND h,int x,int yy,int ww,int hh){MoveWindow(h,x,yy,std::max(1,ww),hh,TRUE);};
+    int lab=px(135),edit=px(26),gap=px(6);
+    move(s.title,margin,y,width,px(28));y+=px(32);
+    move(s.staff_label,margin,y,lab,edit);move(s.staff_edit,margin+lab+gap,y,width-lab-gap,edit);y+=edit+gap;
+    move(s.reg_label,margin,y,lab,edit);move(s.reg_edit,margin+lab+gap,y,width-lab-gap,edit);y+=edit+gap;
+    move(s.sign_in,margin,y,px(120),px(30));move(s.sign_out,margin+px(126),y,px(120),px(30));y+=px(36);
+    move(s.selector,margin,y,width,px(220));y+=px(34);
+    const bool two=width>=px(620);
+    int cell=two?(width-gap)/2:width,small_label=two?px(105):lab;
+    for(std::size_t i=0;i<s.fields.size();++i){
+        int x=margin+(two?static_cast<int>(i%2)*(cell+gap):0);
+        int row=y+static_cast<int>(two?i/2:i)*(edit+gap);
+        move(s.labels[i],x,row,small_label,edit);move(s.fields[i],x+small_label+gap,row,cell-small_label-gap,edit);
+    }
+    y+=(two?3:6)*(edit+gap);
+    move(s.run,margin,y,px(145),px(30));move(s.newid,margin+px(151),y,px(135),px(30));y+=px(36);
+    move(s.badge_label,margin,y,lab,edit);move(s.badge_name,margin+lab+gap,y,width-lab-gap,edit);y+=edit+gap;
+    move(s.print_button,margin,y,px(225),px(30));y+=px(36);
+    move(s.output,margin,y,width,std::max(px(70),static_cast<int>(r.bottom)-y-margin));
+}
+LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
+    auto* s=reinterpret_cast<State*>(GetWindowLongPtrW(w,GWLP_USERDATA));
+    switch(msg){
+    case WM_NCCREATE:{auto* c=reinterpret_cast<CREATESTRUCTW*>(lp);SetWindowLongPtrW(w,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(c->lpCreateParams));return TRUE;}
+    case WM_CREATE:if(!s)return -1;
+        s->title=child(w,L"STATIC",L"LFC Staff · synthetic development fixture",SS_LEFT);
+        s->staff_label=child(w,L"STATIC",L"Staff fixture proof",SS_LEFT);s->reg_label=child(w,L"STATIC",L"Reg fixture proof",SS_LEFT);
+        s->staff_edit=child(w,L"EDIT",L"",WS_TABSTOP|ES_PASSWORD|ES_AUTOHSCROLL,201,WS_EX_CLIENTEDGE);s->reg_edit=child(w,L"EDIT",L"",WS_TABSTOP|ES_PASSWORD|ES_AUTOHSCROLL,202,WS_EX_CLIENTEDGE);
+        SendMessageW(s->staff_edit,EM_SETLIMITTEXT,4096,0);SendMessageW(s->reg_edit,EM_SETLIMITTEXT,4096,0);
+        s->sign_in=child(w,L"BUTTON",L"Sign in",WS_TABSTOP,203);s->sign_out=child(w,L"BUTTON",L"Sign out",WS_TABSTOP,204);
+        s->selector=child(w,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL,205);
+        for(std::size_t i=0;i<s->fields.size();++i){
+            s->labels[i]=child(w,L"STATIC",L"",SS_LEFT);s->fields[i]=child(w,L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,210+static_cast<unsigned>(i),WS_EX_CLIENTEDGE);
+            SendMessageW(s->fields[i],EM_SETLIMITTEXT,4096,0);
+        }
+        s->run=child(w,L"BUTTON",L"Run test operation",WS_TABSTOP,220);s->newid=child(w,L"BUTTON",L"Fill blank IDs",WS_TABSTOP,221);
+        s->badge_label=child(w,L"STATIC",L"Badge print label",SS_LEFT);s->badge_name=child(w,L"EDIT",L"Synthetic attendee",WS_TABSTOP|ES_AUTOHSCROLL,222,WS_EX_CLIENTEDGE);SendMessageW(s->badge_name,EM_SETLIMITTEXT,100,0);
+        s->print_button=child(w,L"BUTTON",L"Print reissued test badge",WS_TABSTOP,223);
+        s->output=child(w,L"EDIT",L"Local test issuer only. No live access.",ES_MULTILINE|ES_READONLY|WS_VSCROLL|WS_TABSTOP,224,WS_EX_CLIENTEDGE);
+        list(*s);show_fields(*s);layout(w,*s);SetTimer(w,1,100,nullptr);return 0;
+    case WM_SIZE:if(s&&s->output)layout(w,*s);return 0;
+    case WM_GETMINMAXINFO:{auto* info=reinterpret_cast<MINMAXINFO*>(lp);UINT dpi=GetDpiForWindow(w);if(!dpi)dpi=96;info->ptMinTrackSize.x=MulDiv(650,static_cast<int>(dpi),96);info->ptMinTrackSize.y=MulDiv(620,static_cast<int>(dpi),96);return 0;}
+    case WM_DPICHANGED:{auto* suggested=reinterpret_cast<RECT*>(lp);SetWindowPos(w,nullptr,suggested->left,suggested->top,suggested->right-suggested->left,suggested->bottom-suggested->top,SWP_NOZORDER|SWP_NOACTIVATE);if(s)layout(w,*s);return 0;}
+    case WM_ACTIVATEAPP:if(s){s->active=wp!=0;if(!s->active&&s->output){SetWindowTextW(s->output,L"");for(HWND edit:s->fields)if(edit&&SendMessageW(edit,EM_GETPASSWORDCHAR,0,0))SetWindowTextW(edit,L"");}}return 0;
+    case WM_TIMER:if(s){
+        if(s->busy&&s->pending.valid()&&s->pending.wait_for(std::chrono::seconds(0))==std::future_status::ready){
+            auto status=s->pending.get();s->busy=false;
+            if(s->close_pending){DestroyWindow(w);return 0;}
+            if(!s->session.current(s->now()))signout(*s);
+            else{enable_controls(*s,true);if(s->active)result(*s,status);else result(*s,"Operation finished while inactive. Check current authority before continuing.");}
+        }else if(!s->busy&&s->session.context()&&!s->session.current(s->now()))signout(*s);
+        }return 0;
+    case WM_CLOSE:if(s&&s->busy){s->close_pending=true;result(*s,"Closing after the owning provider operation returns.");return 0;}break;
+    case WM_COMMAND:if(!s||s->busy)break;try{
+        switch(LOWORD(wp)){
+        case 203:sign_in(*s);return 0;
+        case 204:signout(*s);return 0;
+        case 205:if(HIWORD(wp)==CBN_SELCHANGE)show_fields(*s);return 0;
+        case 220:run(*s);return 0;
+        case 221:{
+            auto choice=selected(*s);
+            if(!choice)return 0;
+            std::string command=*choice<actions().size()?actions()[*choice].command:"offline-"+std::to_string(*choice-actions().size());
+            for(std::size_t i=0;i<s->fields.size();++i)if(IsWindowVisible(s->fields[i])&&get(s->fields[i]).empty()){
+                auto key=get(s->labels[i]);bool create=key=="operation_id"||
+                    (key=="resource_id"&&(command=="desk:checkin"||command=="desk:refund-request"||command=="desk:export-request"))||
+                    (key=="request_id"&&command=="desk:reissue")||(key=="device_id"&&command=="offline-0")||
+                    (key=="shift_id"&&command=="shift-create")||(key=="room_id"&&command=="room-create")||
+                    (key=="item_id"&&command=="panel-schedule")||(key=="application"&&(command=="panel-apply"||command=="vendor-apply"))||
+                    (key=="pool"&&command=="vendor-pool")||(key=="incident"&&command=="incident-report")||
+                    (key=="announcement"&&command=="logistics:announcement-publish")||
+                    (key=="task"&&command=="logistics:task-create")||(key=="loan"&&command=="logistics:equipment-checkout")||
+                    (key=="item"&&command=="logistics:item-create");
+                if(create)SetWindowTextW(s->fields[i],widen(uuid()).c_str());
+            }
+            return 0;}
+        case 223:if(s->print&&s->session.current(s->now())){
+            auto badge=hardware::layout_badge(*s->print,get(s->badge_name));bool accepted=print_badge(w,badge);wipe(s->print->credential);s->print.reset();EnableWindow(s->print_button,FALSE);result(*s,accepted?"Submitted one test badge to selected print queue; physical print not confirmed.":"Print cancelled or unavailable. Reissue before retry.");}
+            return 0;
+        }
+    }catch(...){result(*s,"Test operation unavailable.");return 0;}break;
+    case WM_DESTROY:if(s){KillTimer(w,1);s->clear();s->app.close();}PostQuitMessage(0);return 0;
+    }
+    return DefWindowProcW(w,msg,wp,lp);
+}
+}
+FixtureConfig load_fixture(const std::filesystem::path& path){
+    auto value=parse_json(read_config(path));const auto& o=value.as<Object>();
+    if(o.size()!=7||o.at("profile").as<std::string>()!="synthetic-test")throw std::invalid_argument("Fixture only");
+    FixtureConfig cfg{o.at("console_origin").as<std::string>(),o.at("logistics_origin").as<std::string>(),o.at("offline_origin").as<std::string>(),
+        {o.at("org_id").as<std::string>(),o.at("event_id").as<std::string>()},o.at("fixture_epoch").as<std::int64_t>(),std::filesystem::absolute(path).parent_path()/"encrypted-device"};
+    if(!local_origin(cfg.console_origin)||!local_origin(cfg.logistics_origin)||(!cfg.offline_origin.empty()&&!local_origin(cfg.offline_origin))||!offline::identifier(cfg.scope.org)||!offline::identifier(cfg.scope.event)||cfg.epoch<1)throw std::invalid_argument("Invalid fixture");
+    return cfg;
+}
+int run_fixture_workspace(Application& app,FixtureConfig config){
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    State state(app,std::move(config));auto instance=GetModuleHandleW(nullptr);
+    WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.hInstance=instance;wc.lpszClassName=L"LFCFixtureWorkspace";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hbrBackground=reinterpret_cast<HBRUSH>(static_cast<INT_PTR>(COLOR_WINDOW+1));
+    if(!RegisterClassW(&wc))return 2;
+    HWND w=CreateWindowExW(WS_EX_CONTROLPARENT,wc.lpszClassName,L"LFC Staff Test Workspace",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,840,780,nullptr,nullptr,instance,&state);
+    if(!w)return 2;
+    ShowWindow(w,SW_SHOW);UpdateWindow(w);MSG m{};
+    for(;;){BOOL ok=GetMessageW(&m,nullptr,0,0);if(ok<=0)return ok==0?0:2;if(!IsDialogMessageW(w,&m)){TranslateMessage(&m);DispatchMessageW(&m);}}
+}
+}
