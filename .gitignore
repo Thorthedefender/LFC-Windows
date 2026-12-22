@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+dist/
+*.exe
+*.obj
+*.pdb
+*.key
+*.pem

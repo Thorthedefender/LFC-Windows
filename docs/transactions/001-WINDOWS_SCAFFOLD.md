@@ -1,0 +1,7 @@
+# Windows 001 — Native scaffold and portable verification
+
+Actual native Win32 source and independent compiler adapter; portable C++20 application core consumes exact Foundation dev.18 shared header after independently reviewed artifact/evidence pin verification. Separate source modules for config, diagnostics, platform entry points; no external GUI framework. OS SDK and standard ABI/compiler are transitional necessary platform components. Staff-only diagnostic context with no network or authenticated state. Invalid profile fails closed. No attendee route, real credentials, installer, signing or deployment.
+
+Linux portable check `python tests/smoke.py /path/to/foundation-candidate` builds twice, verifies byte identity, runs diagnostics, rejects invalid profile and tampered candidate. Compiler adapter supports MSVC/Windows SDK or MinGW target when available; requires actual PE executable magic, disables incremental linker or inserts deterministic linker flag. Real target reproducibility/installation/runtime cannot be claimed until target compiler, Windows host and accessibility/device tests are available. Build-time portable pin verifier rejects Windows reparse points and recomputes exact byte hash; production update verification is a different gate.
+
+Rollback: retain source and prior build; no persistent record schema. No GitHub Actions, production, signing or owner product acceptance.

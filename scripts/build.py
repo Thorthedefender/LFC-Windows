@@ -1,0 +1,50 @@
+"""Prepare exact verified Foundation header, compile portable test or native Win32."""
+import argparse
+import hashlib
+from io import BytesIO
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+from zipfile import ZipFile
+from consume_pin import parse_pin,verify_pin
+
+ROOT=Path(__file__).resolve().parents[1]
+
+
+def compile_build(candidate,out,mode,compiler=None):
+    pin=parse_pin((ROOT/"config/foundation-pin.json").read_bytes(),"LFC-Windows")
+    artifacts=verify_pin(candidate.absolute(),pin)
+    out=out.absolute();out.mkdir(parents=True,exist_ok=True)
+    target=out/("lfc-windows-0.1.0-dev.1.exe" if mode=="windows" else "lfc-windows-portable-0.1.0-dev.1")
+    if target.exists():raise ValueError("Use empty output directory")
+    with tempfile.TemporaryDirectory(prefix="lfc-windows-build-") as temp:
+        work=Path(temp);header=work/"foundation/presentation.hpp";header.parent.mkdir()
+        with ZipFile(BytesIO(artifacts[pin["artifacts"][1]["name"]])) as archive:
+            header.write_bytes(archive.read("native/windows/presentation.hpp"))
+        sources=[str(ROOT/"src/application.cpp"),str(ROOT/("src/windows_main.cpp" if mode=="windows" else "src/portable_main.cpp"))]
+        if mode=="portable":
+            compiler=compiler or shutil.which("g++")
+            if not compiler:raise ValueError("C++20 compiler unavailable")
+            command=[compiler,"-std=c++20","-Wall","-Wextra","-Werror","-O2","-I",str(work),*sources,"-o",str(target)]
+        else:
+            compiler=compiler or shutil.which("cl") or shutil.which("x86_64-w64-mingw32-g++")
+            if not compiler:raise ValueError("Windows SDK/MSVC or MinGW target compiler unavailable")
+            if Path(compiler).name.lower() in ("cl","cl.exe"):
+                command=[compiler,"/nologo","/std:c++20","/EHsc","/W4","/WX","/O2","/utf-8","/Brepro",
+                         "/I"+str(work),*sources,"/Fe:"+str(target),"user32.lib","/link","/INCREMENTAL:NO"]
+            else:
+                command=[compiler,"-std=c++20","-Wall","-Wextra","-Werror","-O2","-I",str(work),*sources,"-o",str(target),
+                         "-luser32","-Wl,--no-insert-timestamp"]
+        subprocess.run(command,check=True,cwd=work,timeout=120)
+    if mode=="windows" and target.read_bytes()[:2]!=b"MZ":raise ValueError("Not a Windows executable")
+    digest=hashlib.sha256(target.read_bytes()).hexdigest()
+    print(digest,target)
+    return target,digest
+
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--candidate",required=True,type=Path);p.add_argument("--output-dir",required=True,type=Path)
+    p.add_argument("--mode",choices=("portable","windows"),required=True);p.add_argument("--compiler")
+    a=p.parse_args();compile_build(a.candidate,a.output_dir,a.mode,a.compiler)
