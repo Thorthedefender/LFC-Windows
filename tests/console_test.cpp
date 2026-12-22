@@ -7,6 +7,8 @@
 #include <stdexcept>
 #include "hardware/badge.hpp"
 #include "api/program.hpp"
+#include "api/program_workspace.hpp"
+#include <algorithm>
 #include "api/finance.hpp"
 #include "api/safety.hpp"
 #include "api/workspace_actions.hpp"
@@ -20,6 +22,12 @@ public:
     bool exists()override{return false;}
     std::string read()override{throw std::runtime_error("No record");}
     void write(std::string_view)override{throw std::runtime_error("Test disk unavailable");}
+};
+class ProjectionFixture final:public lfc::api::Transport {
+public:
+    std::string body;
+    std::string get(std::string_view,std::string_view)override{throw std::runtime_error("No GET");}
+    std::string post(std::string_view,std::string_view,std::string_view,std::string_view)override{return body;}
 };
 class DropReceipt final:public lfc::api::Transport {
     lfc::api::Transport& inner_;bool drop_=true;
@@ -157,9 +165,45 @@ int main(int argc,char** argv){
     assert(programming.room(room,"Synthetic room",50,staff)=="created");
     assert(programming.panel_apply(panel,"Synthetic panel","Fixture content",60,staff2)=="pending");
     bool self_review=false;try{programming.panel_review(panel,true,staff2);}catch(const std::exception&){self_review=true;}assert(self_review);
-    assert(programming.panel_review(panel,true,staff)=="approved");
-    assert(programming.panel_schedule(item,panel,room,"2027-01-15T09:00:00.000Z","2027-01-15T10:00:00.000Z",staff)=="scheduled");
-    assert(programming.panel_publish(item,0,staff)=="published");
+    lfc::api::WorkspaceActions manager(client,logistics,scope);
+    lfc::api::ProgramWorkspace workspace(client,context);
+    assert(lfc::api::canonical_program_time("2028-02-29T23:59:59.999Z")&&!lfc::api::canonical_program_time("2027-02-29T00:00:00.000Z")&&!lfc::api::canonical_program_time("2027-01-01T24:00:00.000Z"));
+    ProjectionFixture malformed;lfc::api::ConsoleClient projected(malformed,file(argv[5]));lfc::api::ProgramVendor typed(projected,scope);
+    for(std::string invalid:{"{}",R"({"rooms":[],"applications":[],"items":[],"truncated":false,"extra":0})",R"({"rooms":[{"id":"bad","name":"room","capacity":20}],"applications":[],"items":[],"truncated":false})"}){
+        malformed.body=invalid;bool denied=false;try{typed.program(staff);}catch(const std::exception&){denied=true;}assert(denied);
+    }
+    malformed.body=R"({"rooms":[],"applications":[{"id":"aabbccdd-1234-4321-a123-abcde1234702","title":"Synthetic","state":"pending","minutes":30}],"items":[],"truncated":true})";
+    lfc::api::ProgramWorkspace limited_snapshot(projected,context);
+    auto fixed_clock=[](){return 1800000000LL;};
+    assert(limited_snapshot.load("program-admin",staff,fixed_clock).find("Limited")!=std::string::npos);
+    assert(limited_snapshot.choices("panel-review",0,1800000000).empty());
+
+    std::int64_t display_now=1800000000;auto display_clock=[&]{return display_now;};
+    auto action=[&](std::string_view command)->const lfc::api::WorkspaceAction&{
+        auto& actions=lfc::api::actions();auto it=std::find_if(actions.begin(),actions.end(),[&](const auto& x){return x.command==command;});assert(it!=actions.end());return *it;
+    };
+    bool blocked=false;try{workspace.prepare(action("panel-review"),{panel,"true"},display_now);}catch(const std::exception&){blocked=true;}assert(blocked);
+    assert(workspace.load("program-admin",staff,display_clock).find("Synthetic room")!=std::string::npos);
+    assert(workspace.choices("panel-review",0,display_now).at(0).value==panel);
+    blocked=false;try{workspace.prepare(action("panel-review"),{"aabbccdd-1234-4321-a123-abcde1234fff","true"},display_now);}catch(const std::exception&){blocked=true;}assert(blocked);
+    auto checked=workspace.prepare(action("panel-review"),{panel,"true"},display_now);
+    assert(workspace.review(action("panel-review"),checked,display_now).find("Synthetic panel")!=std::string::npos);
+    assert(workspace.execute(manager,action("panel-review"),checked,proofs,display_clock).find("approved")!=std::string::npos);
+    assert(!workspace.fresh("panel-schedule",display_now));
+    workspace.load("program-admin",staff,display_clock);
+    assert(workspace.choices("panel-schedule",1,display_now).at(0).value==panel);
+    assert(workspace.choices("panel-schedule",2,display_now).at(0).value==room);
+    auto schedule=workspace.prepare(action("panel-schedule"),{item,panel,room,"2027-01-15T09:00:00.000Z","2027-01-15T10:00:00.000Z"},display_now);
+    display_now+=30;blocked=false;try{workspace.execute(manager,action("panel-schedule"),schedule,proofs,display_clock);}catch(const std::exception&){blocked=true;}assert(blocked);
+    display_now=1800000000;workspace.load("program-admin",staff,display_clock);
+    schedule=workspace.prepare(action("panel-schedule"),{item,panel,room,"2027-01-15T09:00:00.000Z","2027-01-15T10:00:00.000Z"},display_now);
+    assert(workspace.execute(manager,action("panel-schedule"),schedule,proofs,display_clock).find("scheduled")!=std::string::npos);
+    workspace.load("program-admin",staff,display_clock);
+    auto publish=workspace.prepare(action("panel-publish"),{item,"999"},display_now);
+    assert(publish.at("revision").as<std::int64_t>()==0&&workspace.revision("panel-publish",item,display_now)=="0");
+    auto tampered=publish;tampered["revision"]=lfc::api::Json{std::int64_t{1}};
+    blocked=false;try{workspace.execute(manager,action("panel-publish"),tampered,proofs,display_clock);}catch(const std::exception&){blocked=true;}assert(blocked);
+    assert(workspace.execute(manager,action("panel-publish"),publish,proofs,display_clock).find("published")!=std::string::npos);
     const std::string collision="aabbccdd-1234-4321-a123-abcde1234709";
     assert(programming.panel_apply(collision,"Overlap panel","Fixture conflict",60,staff2)=="pending");
     assert(programming.panel_review(collision,true,staff)=="approved");
@@ -168,8 +212,17 @@ int main(int argc,char** argv){
     const std::string pool="aabbccdd-1234-4321-a123-abcde1234704",vendor="aabbccdd-1234-4321-a123-abcde1234705";
     assert(programming.vendor_pool(pool,"Synthetic booth",1,0,staff)=="created");
     assert(programming.vendor_apply(vendor,pool,"Synthetic artist","artist",1,staff2)=="pending");
-    assert(programming.vendor_review(vendor,true,staff)=="approved");
-    assert(programming.vendor_publish(vendor,staff)=="published");
+    assert(workspace.load("vendor-admin",staff,display_clock).find("Synthetic artist")!=std::string::npos);
+    assert(workspace.choices("vendor-review",0,display_now).at(0).value==vendor);
+    auto vreview=workspace.prepare(action("vendor-review"),{vendor,"true"},display_now);
+    assert(workspace.execute(manager,action("vendor-review"),vreview,proofs,display_clock).find("approved")!=std::string::npos);
+    workspace.load("vendor-admin",staff,display_clock);assert(workspace.choices("vendor-publish",0,display_now).at(0).value==vendor);
+    auto vpublish=workspace.prepare(action("vendor-publish"),{vendor},display_now);
+    assert(workspace.execute(manager,action("vendor-publish"),vpublish,proofs,display_clock).find("published")!=std::string::npos);
+    workspace.load("vendor-admin",staff,display_clock);
+    assert(workspace.choices("vendor-verify",0,display_now).empty()); // free allocation not a settlement check
+    auto limited_context=context;limited_context.hints.erase("staff.vendor.manage");lfc::api::ProgramWorkspace limited(client,limited_context);
+    blocked=false;try{limited.load("vendor-admin",staff,display_clock);}catch(const std::exception&){blocked=true;}assert(blocked);
     assert(programming.vendors(staff).applications.at(0).name=="Synthetic artist");
     const std::string stock="aabbccdd-1234-4321-a123-abcde1234706",loan="aabbccdd-1234-4321-a123-abcde1234707";
     assert(ops.create_stock(stock,argv[11],"Synthetic radio",2,staff)=="created");

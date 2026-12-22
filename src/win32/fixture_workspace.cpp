@@ -6,6 +6,7 @@
 #include "badge_printer.hpp"
 #include "desk_vault.hpp"
 #include "../api/desk_workspace.hpp"
+#include "../api/program_workspace.hpp"
 #include "fixture_contract.hpp"
 #include "fixture_update_config.hpp"
 #include "update_bench.hpp"
@@ -76,12 +77,16 @@ struct State {
     std::unique_ptr<offline::DeviceStorage> desk_storage;
     std::unique_ptr<ReplacementJournal> desk_journal;
     std::unique_ptr<DeskWorkspace> desk;
+    std::unique_ptr<ProgramWorkspace> program;
+    std::array<HWND,6> program_picks{};
+    std::array<std::vector<ProgramChoice>,6> program_options{};
+    bool program_visible=false;
     std::optional<BadgePrintCredential> print;
     std::string print_label;
     std::int64_t print_until=0;
     std::chrono::steady_clock::time_point start=std::chrono::steady_clock::now();
     std::int64_t base_elapsed_ms=0;
-    HWND title{},staff_label{},reg_label{},staff_edit{},reg_edit{},sign_in{},sign_out{},selector{},run{},newid{},output{},print_button{},badge_label{},badge_name{},offline_button{},update_button{},stage_button{},badge_select{};
+    HWND title{},staff_label{},reg_label{},staff_edit{},reg_edit{},sign_in{},sign_out{},selector{},run{},newid{},output{},print_button{},badge_label{},badge_name{},offline_button{},update_button{},stage_button{},badge_select{},refresh_targets{};
     std::array<HWND,6> labels{},fields{};
     std::vector<std::size_t> visible;
     std::future<std::string> pending;
@@ -93,7 +98,7 @@ struct State {
     void clear_print(){if(print){wipe(print->credential);print.reset();}wipe(print_label);print_until=0;}
     void clear(){
         session.clear();wipe(staff);wipe(reg);clear_print();
-        desk.reset();desk_journal.reset();desk_storage.reset();desk_crypto.reset();
+        desk.reset();program.reset();program_visible=false;for(auto& options:program_options)options.clear();desk_journal.reset();desk_storage.reset();desk_crypto.reset();
         queue.reset();storage.reset();crypto.reset();gateway.reset();offline_transport.reset();device_id.clear();offline_only=false;
     }
 };
@@ -144,6 +149,41 @@ void configure_desk_controls(State& s){
     EnableWindow(s.print_button,!s.busy&&s.active&&s.print.has_value()&&s.now()<s.print_until);
     SetWindowTextW(s.badge_name,s.print?widen(s.print_label).c_str():L"");
 }
+std::string selected_program_value(State& s,std::size_t i){
+    auto row=SendMessageW(s.program_picks.at(i),CB_GETCURSEL,0,0);const auto& options=s.program_options.at(i);
+    if(row==CB_ERR||static_cast<std::size_t>(row)>=options.size())throw std::runtime_error("Select current owning target");
+    return options[static_cast<std::size_t>(row)].value;
+}
+void program_revision(State& s){
+    if(!s.program||!ProgramWorkspace::revision_field(command(s),1))return;
+    try{SetWindowTextW(s.fields[1],widen(s.program->revision(command(s),selected_program_value(s,0),s.now())).c_str());}
+    catch(...){SetWindowTextW(s.fields[1],L"");}
+}
+void configure_program_controls(State& s){
+    auto cmd=command(s);bool selecting=ProgramWorkspace::selection_command(cmd),reading=ProgramWorkspace::read_command(cmd);
+    const bool fresh=s.program&&(selecting||reading)&&s.program->fresh(cmd,s.now());
+    s.program_visible=fresh;bool ready=fresh;
+    for(std::size_t i=0;i<s.program_picks.size();++i){
+        auto& options=s.program_options[i];options.clear();auto box=s.program_picks[i];if(!box)continue;
+        SendMessageW(box,CB_RESETCONTENT,0,0);
+        const bool pick=selecting&&ProgramWorkspace::pick_field(cmd,i);
+        ShowWindow(box,pick?SW_SHOW:SW_HIDE);
+        if(!pick)continue;
+        ShowWindow(s.fields[i],SW_HIDE);
+        if(fresh)options=s.program->choices(cmd,i,s.now());
+        for(auto& option:options){auto label=widen(option.label+" ["+option.value+"]");SendMessageW(box,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));}
+        if(!options.empty())SendMessageW(box,CB_SETCURSEL,0,0);
+        else ready=false;
+        EnableWindow(box,!s.busy&&!options.empty());
+    }
+    if(s.refresh_targets){ShowWindow(s.refresh_targets,selecting?SW_SHOW:SW_HIDE);EnableWindow(s.refresh_targets,selecting&&!s.busy&&s.program!=nullptr);}
+    if(selecting){
+        if(ProgramWorkspace::revision_field(cmd,1)){SendMessageW(s.fields[1],EM_SETREADONLY,TRUE,0);program_revision(s);}
+        SetWindowTextW(s.run,L"Review exact target");EnableWindow(s.run,!s.busy&&ready);
+        if(!fresh)EnableWindow(s.newid,FALSE);
+        if(cmd!="panel-schedule")EnableWindow(s.newid,FALSE);
+    }else if(reading){SetWindowTextW(s.run,L"Refresh owning view");EnableWindow(s.newid,FALSE);}
+}
 void initialize_desk(State& s){
     if(!s.session.context())return;
     if(s.cfg.bench_session){
@@ -154,6 +194,7 @@ void initialize_desk(State& s){
         }catch(...){s.desk_journal.reset();s.desk_storage.reset();s.desk_crypto.reset();}
     }
     s.desk=std::make_unique<DeskWorkspace>(s.console,*s.session.context(),s.desk_journal.get());
+    s.program=std::make_unique<ProgramWorkspace>(s.console,*s.session.context());
 }
 void show_fields(State& s){
     clear_fields(s);auto choice=selected(s);auto cmd=command(s);std::vector<InputField> spec;
@@ -169,19 +210,24 @@ void show_fields(State& s){
     if(cmd=="desk:lookup")spec={{"Registration reference",InputKind::text}};
     else if(cmd=="desk:reissue")spec.clear();
     else if(s.desk)s.desk->clear_lookup();
+    if(s.program&&!ProgramWorkspace::read_command(cmd)&&!ProgramWorkspace::selection_command(cmd))s.program->clear();
     for(std::size_t i=0;i<s.fields.size();++i){
         bool show=i<spec.size();ShowWindow(s.fields[i],show?SW_SHOW:SW_HIDE);ShowWindow(s.labels[i],show?SW_SHOW:SW_HIDE);
         SendMessageW(s.fields[i],EM_SETREADONLY,FALSE,0);
         if(show){SetWindowTextW(s.labels[i],widen(spec[i].name).c_str());SendMessageW(s.fields[i],EM_SETPASSWORDCHAR,spec[i].kind==InputKind::secret?L'●':0,0);
             if(s.cfg.bench_session&&spec[i].name=="device_id"){SetWindowTextW(s.fields[i],widen(s.cfg.bench_session->profile().device).c_str());SendMessageW(s.fields[i],EM_SETREADONLY,TRUE,0);}}
     }
-    EnableWindow(s.run,choice.has_value());EnableWindow(s.newid,choice.has_value());configure_desk_controls(s);
+    EnableWindow(s.run,choice.has_value());EnableWindow(s.newid,choice.has_value());configure_desk_controls(s);configure_program_controls(s);
     if(cmd=="desk:reissue"&&s.desk){
         if(s.desk->pending())result(s,s.desk->pending_reference());
         else if(!s.desk->journal_ready())result(s,"Replacement disabled: protected journal unavailable. Read-only lookup remains available.");
         else if(s.desk->current())result(s,describe_attendee(*s.desk->current())+"\r\nChoose a badge, then review the replacement.");
         else result(s,"Look up the exact attendee registration reference before selecting a badge.");
     }else if(cmd=="desk:lookup"&&s.desk&&s.desk->pending())result(s,s.desk->pending_reference());
+    else if(ProgramWorkspace::selection_command(cmd)){
+        if(s.program&&s.program->fresh(cmd,s.now()))result(s,"Choose current owning targets from the populated lists. Review before submitting.");
+        else result(s,"Refresh eligible targets to load the owning view. Selection expires after 30 seconds.");
+    }
 }
 void signout(State& s){
     s.clear();SetWindowTextW(s.staff_edit,L"");SetWindowTextW(s.reg_edit,L"");SetWindowTextW(s.badge_name,L"");list(s);show_fields(s);
@@ -241,9 +287,22 @@ std::string run_offline(State& s,std::size_t operation,std::vector<std::string>&
     throw std::invalid_argument("Invalid offline action");
 }
 void enable_controls(State& s,bool enabled){
-    for(HWND control:{s.staff_edit,s.reg_edit,s.sign_in,s.sign_out,s.selector,s.run,s.newid,s.badge_name,s.print_button,s.offline_button,s.update_button,s.stage_button,s.badge_select})EnableWindow(control,enabled);
+    for(HWND control:{s.staff_edit,s.reg_edit,s.sign_in,s.sign_out,s.selector,s.run,s.newid,s.badge_name,s.print_button,s.offline_button,s.update_button,s.stage_button,s.badge_select,s.refresh_targets})EnableWindow(control,enabled);
     for(HWND control:s.fields)EnableWindow(control,enabled);
-    if(enabled){EnableWindow(s.run,selected(s).has_value());EnableWindow(s.newid,selected(s).has_value());configure_desk_controls(s);}
+    for(HWND control:s.program_picks)EnableWindow(control,enabled);
+    if(enabled){EnableWindow(s.run,selected(s).has_value());EnableWindow(s.newid,selected(s).has_value());configure_desk_controls(s);configure_program_controls(s);}
+}
+void refresh_program_targets(State& s){
+    if(s.busy||!s.program||!s.session.current(s.now())||!s.bench_active()||!ProgramWorkspace::selection_command(command(s)))return;
+    const auto selected=command(s);
+    const std::string read=selected.starts_with("panel-")?"program-admin":"vendor-admin";
+    try{
+        s.busy=true;enable_controls(s,false);result(s,"Refreshing exact eligible targets from owning Staff…");
+        s.pending=std::async(std::launch::async,[&s,read]()->std::string{
+            try{return s.program->load(read,s.staff,[&s]{return s.now();})+"\r\nChoose the exact target and review before submitting.";}
+            catch(...){s.program->clear();return "Owning projection unavailable. No authorized targets retained.";}
+        });
+    }catch(...){s.busy=false;enable_controls(s,true);result(s,"Owning projection unavailable.");}
 }
 void run(State& s){
     if(s.busy)return;
@@ -293,6 +352,32 @@ void run(State& s){
         }catch(...){s.busy=false;enable_controls(s,true);result(s,"Lookup or exact replacement unavailable. Verify profile and authorized selection.");}
         return;
     }
+    if(ProgramWorkspace::read_command(cmd)||ProgramWorkspace::selection_command(cmd)){
+        try{
+            if(!s.program||*idx>=actions().size())throw std::runtime_error("Verified operations unavailable");
+            const auto& action=actions()[*idx];Object fields;
+            const bool reading=ProgramWorkspace::read_command(cmd);
+            if(!reading){
+                std::vector<std::string> values;for(std::size_t i=0;i<action.fields.size();++i){
+                    if(ProgramWorkspace::pick_field(cmd,i))values.push_back(selected_program_value(s,i));
+                    else values.push_back(get(s.fields[i]));
+                }
+                fields=s.program->prepare(action,std::move(values),s.now());
+                auto message=widen(s.program->review(action,fields,s.now()));
+                if(MessageBoxW(GetAncestor(s.output,GA_ROOT),message.c_str(),L"Review synthetic operation",MB_YESNO|MB_ICONQUESTION)!=IDYES)return;
+                if(!s.bench_active()||!s.program->fresh(cmd,s.now()))throw std::runtime_error("Reviewed snapshot expired");
+            }
+            s.busy=true;enable_controls(s,false);result(s,"Waiting for owning Staff provider…");
+            s.pending=std::async(std::launch::async,[&s,idx=*idx,fields=std::move(fields),reading]()->std::string{
+                try{
+                    const auto& selected=actions()[idx];auto clock=[&s]{return s.now();};
+                    if(reading)return s.program->load(selected.command,s.staff,clock);
+                    return s.program->execute(s.ui,selected,fields,{s.staff,s.reg},clock)+"\r\nRefresh the owning view before another operation.";
+                }catch(...){s.program->clear();return "Owning Staff provider denied, expired or unavailable. No success inferred. Refresh the current owning state before retrying.";}
+            });
+        }catch(...){s.busy=false;enable_controls(s,true);result(s,"Current authorized selection unavailable. Refresh the owning projection and review again.");}
+        return;
+    }
     std::vector<std::string> values;
     try{
         std::size_t count=*idx<actions().size()?actions()[*idx].fields.size():(*idx-actions().size()==1&&s.offline_only?2:*idx-actions().size()<2?1:*idx-actions().size()==2?2:0);
@@ -328,9 +413,10 @@ void layout(HWND w,State& s){
         int row=y+static_cast<int>(two?i/2:i)*(edit+gap);
         move(s.labels[i],x,row,small_label,edit);move(s.fields[i],x+small_label+gap,row,cell-small_label-gap,edit);
         if(i==0)move(s.badge_select,x,row,cell,px(180));
+        move(s.program_picks[i],x+small_label+gap,row,cell-small_label-gap,px(180));SendMessageW(s.program_picks[i],CB_SETDROPPEDWIDTH,static_cast<WPARAM>(width),0);
     }
     y+=(two?3:6)*(edit+gap);
-    move(s.run,margin,y,px(145),px(30));move(s.newid,margin+px(151),y,px(135),px(30));y+=px(36);
+    move(s.run,margin,y,px(145),px(30));move(s.newid,margin+px(151),y,px(135),px(30));move(s.refresh_targets,margin+px(292),y,px(220),px(30));y+=px(36);
     move(s.badge_label,margin,y,lab,edit);move(s.badge_name,margin+lab+gap,y,width-lab-gap,edit);y+=edit+gap;
     move(s.print_button,margin,y,px(225),px(30));y+=px(36);
     move(s.output,margin,y,width,std::max(px(70),static_cast<int>(r.bottom)-y-margin));
@@ -351,9 +437,10 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         for(std::size_t i=0;i<s->fields.size();++i){
             s->labels[i]=child(w,L"STATIC",L"",SS_LEFT);s->fields[i]=child(w,L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,210+static_cast<unsigned>(i),WS_EX_CLIENTEDGE);
             SendMessageW(s->fields[i],EM_SETLIMITTEXT,4096,0);
+            s->program_picks[i]=child(w,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL,230+static_cast<unsigned>(i));
         }
         s->badge_select=child(w,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL,225);
-        s->run=child(w,L"BUTTON",L"Run test operation",WS_TABSTOP,220);s->newid=child(w,L"BUTTON",L"Fill blank IDs",WS_TABSTOP,221);
+        s->run=child(w,L"BUTTON",L"Run test operation",WS_TABSTOP,220);s->newid=child(w,L"BUTTON",L"Fill blank IDs",WS_TABSTOP,221);s->refresh_targets=child(w,L"BUTTON",L"Refresh eligible targets",WS_TABSTOP,226);
         s->badge_label=child(w,L"STATIC",L"Badge print label",SS_LEFT);s->badge_name=child(w,L"EDIT",L"Synthetic attendee",WS_TABSTOP|ES_READONLY|ES_AUTOHSCROLL,222,WS_EX_CLIENTEDGE);SendMessageW(s->badge_name,EM_SETLIMITTEXT,100,0);
         s->print_button=child(w,L"BUTTON",L"Print reissued test badge",WS_TABSTOP,223);
         s->output=child(w,L"EDIT",L"Local test issuer only. No live access.",ES_MULTILINE|ES_READONLY|WS_VSCROLL|WS_TABSTOP,224,WS_EX_CLIENTEDGE);
@@ -361,7 +448,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
     case WM_SIZE:if(s&&s->output)layout(w,*s);return 0;
     case WM_GETMINMAXINFO:{auto* info=reinterpret_cast<MINMAXINFO*>(lp);UINT dpi=GetDpiForWindow(w);if(!dpi)dpi=96;info->ptMinTrackSize.x=MulDiv(650,static_cast<int>(dpi),96);info->ptMinTrackSize.y=MulDiv(620,static_cast<int>(dpi),96);return 0;}
     case WM_DPICHANGED:{auto* suggested=reinterpret_cast<RECT*>(lp);SetWindowPos(w,nullptr,suggested->left,suggested->top,suggested->right-suggested->left,suggested->bottom-suggested->top,SWP_NOZORDER|SWP_NOACTIVATE);if(s)layout(w,*s);return 0;}
-    case WM_ACTIVATEAPP:if(s){s->active=wp!=0;if(!s->active&&s->output){SetWindowTextW(s->output,L"");if(!s->busy){s->clear_print();if(s->desk)s->desk->clear_lookup();configure_desk_controls(*s);}for(HWND edit:s->fields)if(edit&&SendMessageW(edit,EM_GETPASSWORDCHAR,0,0))SetWindowTextW(edit,L"");}}return 0;
+    case WM_ACTIVATEAPP:if(s){s->active=wp!=0;if(!s->active&&s->output){SetWindowTextW(s->output,L"");if(!s->busy){s->clear_print();if(s->desk)s->desk->clear_lookup();if(s->program)s->program->clear();configure_desk_controls(*s);configure_program_controls(*s);}for(HWND edit:s->fields)if(edit&&SendMessageW(edit,EM_GETPASSWORDCHAR,0,0))SetWindowTextW(edit,L"");}}return 0;
     case WM_TIMER:if(s){
         if(s->busy&&s->pending.valid()&&s->pending.wait_for(std::chrono::seconds(0))==std::future_status::ready){
             auto status=s->pending.get();s->busy=false;
@@ -371,9 +458,10 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
                 enable_controls(*s,true);if(s->active)result(*s,status);return 0;}
             if(s->update_read){s->update_read=false;if(s->session.context()&&!s->session.current(s->now()))signout(*s);enable_controls(*s,true);if(s->active)result(*s,status);return 0;}
             if(!s->offline_only&&!s->session.current(s->now()))signout(*s);
-            else{if(!s->active){s->clear_print();if(s->desk)s->desk->clear_lookup();}enable_controls(*s,true);if(s->active)result(*s,status);else result(*s,"Operation finished while inactive. Check current authority before continuing.");}
+            else{if(!s->active){s->clear_print();if(s->desk)s->desk->clear_lookup();if(s->program)s->program->clear();}enable_controls(*s,true);if(s->active)result(*s,status);else result(*s,"Operation finished while inactive. Check current authority before continuing.");}
         }else if(!s->busy&&!s->bench_active()){signout(*s);enable_controls(*s,false);result(*s,"Signed test profile expired. Restart with a fresh profile.");}
         else if(!s->busy&&s->session.context()&&!s->session.current(s->now()))signout(*s);
+        else if(!s->busy&&s->program_visible&&s->program&&!s->program->fresh(command(*s),s->now())){s->program->expire(s->now());configure_program_controls(*s);result(*s,"Owning projection expired. Refresh before any further management operation.");}
         else if(!s->busy&&s->print&&s->now()>=s->print_until){s->clear_print();configure_desk_controls(*s);result(*s,"Print confirmation window ended. Attendee can refresh their own badge.");}
         }return 0;
     case WM_CLOSE:if(s&&s->busy){s->close_pending=true;result(*s,"Closing after the owning provider operation returns.");return 0;}break;
@@ -397,6 +485,8 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
             });}catch(...){s->busy=false;s->update_read=false;enable_controls(*s,true);result(*s,"Test update unavailable.");}return 0;}
         case 205:if(HIWORD(wp)==CBN_SELCHANGE)show_fields(*s);return 0;
         case 220:run(*s);return 0;
+        case 226:refresh_program_targets(*s);return 0;
+        case 230:case 231:case 232:case 233:case 234:case 235:if(HIWORD(wp)==CBN_SELCHANGE)program_revision(*s);return 0;
         case 221:{
             auto choice=selected(*s);
             if(!choice)return 0;

@@ -3,6 +3,7 @@
 #include <optional>
 
 namespace lfc::api {
+bool canonical_program_time(std::string_view);
 struct ProgramRoom {std::string id,name;std::int64_t capacity;};
 struct PanelApplication {std::string id,title,state;std::int64_t minutes;};
 struct ProgramItem {std::string id,application,room,starts,ends,state;std::int64_t revision;};
