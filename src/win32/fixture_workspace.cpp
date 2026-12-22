@@ -70,7 +70,7 @@ struct State {
     std::optional<BadgePrintCredential> print;
     std::chrono::steady_clock::time_point start=std::chrono::steady_clock::now();
     std::int64_t base_elapsed_ms=0;
-    HWND title{},staff_label{},reg_label{},staff_edit{},reg_edit{},sign_in{},sign_out{},selector{},run{},newid{},output{},print_button{},badge_label{},badge_name{},offline_button{},update_button{};
+    HWND title{},staff_label{},reg_label{},staff_edit{},reg_edit{},sign_in{},sign_out{},selector{},run{},newid{},output{},print_button{},badge_label{},badge_name{},offline_button{},update_button{},stage_button{};
     std::array<HWND,6> labels{},fields{};
     std::vector<std::size_t> visible;
     std::future<std::string> pending;
@@ -182,7 +182,7 @@ std::string run_offline(State& s,std::size_t operation,std::vector<std::string>&
     throw std::invalid_argument("Invalid offline action");
 }
 void enable_controls(State& s,bool enabled){
-    for(HWND control:{s.staff_edit,s.reg_edit,s.sign_in,s.sign_out,s.selector,s.run,s.newid,s.badge_name,s.print_button,s.offline_button,s.update_button})EnableWindow(control,enabled);
+    for(HWND control:{s.staff_edit,s.reg_edit,s.sign_in,s.sign_out,s.selector,s.run,s.newid,s.badge_name,s.print_button,s.offline_button,s.update_button,s.stage_button})EnableWindow(control,enabled);
     for(HWND control:s.fields)EnableWindow(control,enabled);
     if(enabled){EnableWindow(s.run,selected(s).has_value());EnableWindow(s.newid,selected(s).has_value());EnableWindow(s.print_button,s.print.has_value());}
 }
@@ -223,7 +223,7 @@ void layout(HWND w,State& s){
     move(s.staff_label,margin,y,lab,edit);move(s.staff_edit,margin+lab+gap,y,width-lab-gap,edit);y+=edit+gap;
     move(s.reg_label,margin,y,lab,edit);move(s.reg_edit,margin+lab+gap,y,width-lab-gap,edit);y+=edit+gap;
     move(s.sign_in,margin,y,px(120),px(30));move(s.sign_out,margin+px(126),y,px(120),px(30));move(s.offline_button,margin+px(252),y,px(200),px(30));y+=px(36);
-    move(s.update_button,margin,y,width,px(30));y+=px(36);
+    move(s.update_button,margin,y,(width-gap)/2,px(30));move(s.stage_button,margin+(width-gap)/2+gap,y,(width-gap)/2,px(30));y+=px(36);
     move(s.selector,margin,y,width,px(220));y+=px(34);
     const bool two=width>=px(620);
     int cell=two?(width-gap)/2:width,small_label=two?px(105):lab;
@@ -248,7 +248,8 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         s->staff_edit=child(w,L"EDIT",L"",WS_TABSTOP|ES_PASSWORD|ES_AUTOHSCROLL,201,WS_EX_CLIENTEDGE);s->reg_edit=child(w,L"EDIT",L"",WS_TABSTOP|ES_PASSWORD|ES_AUTOHSCROLL,202,WS_EX_CLIENTEDGE);
         SendMessageW(s->staff_edit,EM_SETLIMITTEXT,4096,0);SendMessageW(s->reg_edit,EM_SETLIMITTEXT,4096,0);
         s->sign_in=child(w,L"BUTTON",L"Sign in",WS_TABSTOP,203);s->sign_out=child(w,L"BUTTON",L"Sign out",WS_TABSTOP,204);s->offline_button=child(w,L"BUTTON",L"Offline cache recovery",WS_TABSTOP,206);
-        s->update_button=child(w,L"BUTTON",L"Check signed staff update offer",WS_TABSTOP,207);
+        s->update_button=child(w,L"BUTTON",L"Check signed staff offer",WS_TABSTOP,207);
+        s->stage_button=child(w,L"BUTTON",L"Stage signed test EXE",WS_TABSTOP,208);
         s->selector=child(w,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL,205);
         for(std::size_t i=0;i<s->fields.size();++i){
             s->labels[i]=child(w,L"STATIC",L"",SS_LEFT);s->fields[i]=child(w,L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,210+static_cast<unsigned>(i),WS_EX_CLIENTEDGE);
@@ -283,7 +284,10 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         case 203:sign_in(*s);return 0;
         case 204:signout(*s);return 0;
         case 206:signout(*s);s->offline_only=true;list(*s);show_fields(*s);result(*s,"Offline recovery only. Enter prior synthetic actor/device IDs and recover the DPAPI-protected cache. No new lease, data read, admission confirmation or reconciliation without fresh online authorization.");return 0;
-        case 207:s->busy=true;s->update_read=true;enable_controls(*s,false);result(*s,"Checking signed test offer…");try{s->pending=std::async(std::launch::async,[]{try{return lfc_fixture_update_check();}catch(...){return std::string("No verified current test update offer. Installation disabled.");}});}catch(...){s->busy=false;s->update_read=false;enable_controls(*s,true);result(*s,"Test update unavailable.");}return 0;
+        case 207:case 208:{
+            bool stage=LOWORD(wp)==208;
+            if(stage&&MessageBoxW(w,L"Verify and stage the signed staff TEST EXE only? No installation or execution.",L"Stage test package",MB_YESNO|MB_ICONQUESTION)!=IDYES)return 0;
+            s->busy=true;s->update_read=true;enable_controls(*s,false);result(*s,stage?"Verifying and staging signed test EXE…":"Checking signed test offer…");try{s->pending=std::async(std::launch::async,[stage]{try{return stage?lfc_fixture_update_stage():lfc_fixture_update_check();}catch(...){return std::string("No verified current test update offer. Installation disabled.");}});}catch(...){s->busy=false;s->update_read=false;enable_controls(*s,true);result(*s,"Test update unavailable.");}return 0;}
         case 205:if(HIWORD(wp)==CBN_SELCHANGE)show_fields(*s);return 0;
         case 220:run(*s);return 0;
         case 221:{

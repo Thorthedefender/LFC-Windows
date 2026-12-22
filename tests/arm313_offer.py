@@ -17,7 +17,7 @@ def run(cohort):
     with tempfile.TemporaryDirectory(prefix="lfc-arm313-window-offer-") as temp:
         root=Path(temp);binary=root/"verify"
         src=ROOT/"src/update";tests=ROOT/"tests/update"
-        subprocess.run(["g++","-std=c++20","-Wall","-Wextra","-Werror","-O2","-I",str(src),"-I",str(tests),str(tests/"update_receipt_test.cpp"),str(tests/"update_curl.cpp"),str(src/"update_receipt.cpp"),str(src/"update_source.cpp"),"-lcrypto","-lcurl","-o",str(binary)],check=True,timeout=90)
+        subprocess.run(["g++","-std=c++20","-Wall","-Wextra","-Werror","-O2","-I",str(src),"-I",str(tests),str(tests/"update_receipt_test.cpp"),str(tests/"update_curl.cpp"),str(src/"update_receipt.cpp"),str(src/"update_source.cpp"),str(src/"update_stage.cpp"),"-lcrypto","-lcurl","-o",str(binary)],check=True,timeout=90)
         cert,keyfile=root/"cert.pem",root/"key.pem"
         subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-sha256","-nodes","-keyout",str(keyfile),"-out",str(cert),"-days","1","-subj","/CN=lfc-arm313-receipt-test","-addext","subjectAltName=IP:127.0.0.1","-addext","basicConstraints=critical,CA:TRUE"],check=True,capture_output=True,timeout=20)
         content={lane+suffix:(cohort/(lane+suffix)).read_bytes() for suffix in (".offer.json",".offer.p256")}
