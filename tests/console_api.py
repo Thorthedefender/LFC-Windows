@@ -138,9 +138,9 @@ def run(candidate,staff_package,reg_package):
                                                     with os.fdopen(fd,"wb") as f:f.write(secret.reveal_bytes())
                                                     token_files.append(str(file))
                                                 binary=root/"native-console-test"
-                                                sources=[str(ROOT/"src/api"/f) for f in ("json.cpp","transport_common.cpp","curl_transport.cpp","session.cpp","console.cpp","operations.cpp","desk.cpp","program.cpp")]
+                                                sources=[str(ROOT/"src/api"/f) for f in ("json.cpp","transport_common.cpp","curl_transport.cpp","session.cpp","console.cpp","operations.cpp","desk.cpp","program.cpp","finance.cpp")]
                                                 subprocess.run(["g++","-std=c++20","-Wall","-Wextra","-Werror","-I",str(ROOT/"src"),str(ROOT/"tests/console_test.cpp"),*sources,str(ROOT/"src/hardware/badge.cpp"),str(ROOT/"third_party/nayuki/qrcodegen.cpp"),"-lcurl","-o",str(binary)],check=True,timeout=90)
-                                                subprocess.run([str(binary),f"https://127.0.0.1:{server.server_port}",org,e1,str(cert),str(ROOT/"config/staff-console-v1.json"),*token_files[:3],attendee,f"https://127.0.0.1:{ls.server_port}",department,members[0],e2,token_files[3],str(root/"synthetic-qr.pgm"),str(root/"synthetic-qr.token"),token_files[4]],check=True,timeout=30)
+                                                subprocess.run([str(binary),f"https://127.0.0.1:{server.server_port}",org,e1,str(cert),str(ROOT/"config/staff-console-v1.json"),*token_files[:3],attendee,f"https://127.0.0.1:{ls.server_port}",department,members[0],e2,token_files[3],str(root/"synthetic-qr.pgm"),str(root/"synthetic-qr.token"),token_files[4],payment],check=True,timeout=30)
                                                 self.assertEqual(decode_pgm(root/"synthetic-qr.pgm"),(root/"synthetic-qr.token").read_bytes())
                                             finally:server.shutdown();st.join(3);ls.shutdown();lt.join(3)
                                     finally:desk_server.shutdown();thread.join(3)

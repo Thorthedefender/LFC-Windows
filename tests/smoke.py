@@ -15,7 +15,7 @@ def run(candidate):
         b,h2=compile_build(candidate,root/"b","portable")
         assert h1==h2 and a.read_bytes()==b.read_bytes()
         info=json.loads(subprocess.check_output([str(a),"test"],text=True,timeout=5))
-        assert info=={"service":"LFC-Windows","version":"0.1.0-dev.8","foundation_version":"0.1.0-dev.18","profile":"test",
+        assert info=={"service":"LFC-Windows","version":"0.1.0-dev.9","foundation_version":"0.1.0-dev.18","profile":"test",
                      "audience":"staff-only","authenticated":False,"network":"disabled"}
         assert subprocess.run([str(a),"production"],capture_output=True,timeout=5).returncode==2
         header=root/"foundation/presentation.hpp";header.parent.mkdir()

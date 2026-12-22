@@ -3,13 +3,14 @@
 #include "api/desk.hpp"
 #include "hardware/badge.hpp"
 #include "api/program.hpp"
+#include "api/finance.hpp"
 #include <cassert>
 #include <fstream>
 #include <sstream>
 
 std::string file(const char* path){std::ifstream s(path);std::ostringstream b;b<<s.rdbuf();return b.str();}
 int main(int argc,char** argv){
-    assert(argc==18);
+    assert(argc==19);
     lfc::api::CurlTransport transport(argv[1],argv[4]);
     lfc::api::ConsoleClient client(transport,file(argv[5]));
     lfc::api::Scope scope{argv[2],argv[3]};
@@ -91,6 +92,21 @@ int main(int argc,char** argv){
     assert(ops.dashboard(staff).inventory.at(0).available==0);
     bool oversell=false;try{ops.checkout_stock("aabbccdd-1234-4321-a123-abcde1234708",stock,argv[12],1,staff);}catch(const std::exception&){oversell=true;}assert(oversell);
     assert(ops.return_stock(loan,staff)=="returned");assert(ops.dashboard(staff).inventory.at(0).available==2);
+    lfc::api::Finance finance(client,scope);lfc::api::DeskProof second{staff2,wrong};
+    auto current=finance.report(proofs);assert(current&&current->reconciled&&current->net==1000&&current->pending_refund_count==0);
+    const std::string refund="aabbccdd-1234-4321-a123-abcde1234801";
+    assert(finance.request_refund(refund,argv[18],100,"aabbccdd-1234-4321-a123-abcde1234802",proofs).result.value()=="requested");
+    assert(finance.report(proofs)->pending_refund_count==1);
+    assert(finance.approve_refund(refund,"aabbccdd-1234-4321-a123-abcde1234803",proofs).result.value()=="denied");
+    assert(finance.approve_refund(refund,"aabbccdd-1234-4321-a123-abcde1234804",second).result.value()=="approved");
+    assert(finance.execute_refund(refund,"aabbccdd-1234-4321-a123-abcde1234805",proofs).result.value()=="settled");
+    assert(finance.report(proofs)->net==900&&finance.report(proofs)->refunded==100);
+    const std::string export_id="aabbccdd-1234-4321-a123-abcde1234806";
+    assert(finance.request_export(export_id,"aabbccdd-1234-4321-a123-abcde1234807",proofs).result.value()=="requested");
+    assert(!finance.export_once(export_id,"aabbccdd-1234-4321-a123-abcde1234808",proofs).result);
+    assert(finance.approve_export(export_id,"aabbccdd-1234-4321-a123-abcde1234809",second).result.value()=="approved");
+    auto roster=finance.export_once(export_id,"aabbccdd-1234-4321-a123-abcde1234810",proofs);assert(roster.result&&roster.result->size()==1);
+    assert(!finance.export_once(export_id,"aabbccdd-1234-4321-a123-abcde1234811",proofs).result);
     auto raw=lfc::api::encode_json(lfc::api::Json{lfc::api::Object{{"example",lfc::api::Json{std::string("quote \" slash \\ line\n")}}}});
     assert(lfc::api::parse_json(raw).as<lfc::api::Object>().at("example").as<std::string>()=="quote \" slash \\ line\n");
 }
