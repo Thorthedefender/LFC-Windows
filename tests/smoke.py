@@ -1,6 +1,7 @@
 """Verify exact Foundation header consumption and portable diagnostic binary."""
 from pathlib import Path
 import json,shutil,subprocess,sys,tempfile
+from zipfile import ZipFile
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"scripts"))
@@ -14,9 +15,14 @@ def run(candidate):
         b,h2=compile_build(candidate,root/"b","portable")
         assert h1==h2 and a.read_bytes()==b.read_bytes()
         info=json.loads(subprocess.check_output([str(a),"test"],text=True,timeout=5))
-        assert info=={"service":"LFC-Windows","version":"0.1.0-dev.1","foundation_version":"0.1.0-dev.18","profile":"test",
+        assert info=={"service":"LFC-Windows","version":"0.1.0-dev.2","foundation_version":"0.1.0-dev.28","profile":"test",
                      "audience":"staff-only","authenticated":False,"network":"disabled"}
         assert subprocess.run([str(a),"production"],capture_output=True,timeout=5).returncode==2
+        header=root/"foundation/presentation.hpp";header.parent.mkdir()
+        with ZipFile(next(candidate.glob("*-shared.zip"))) as archive:header.write_bytes(archive.read("native/windows/presentation.hpp"))
+        tool=root/"workspace-test"
+        subprocess.run(["g++","-std=c++20","-Wall","-Wextra","-Werror","-I",str(root),"-I",str(ROOT/"src"),str(ROOT/"tests/workspace.cpp"),"-o",str(tool)],check=True,timeout=30)
+        subprocess.run([str(tool)],check=True,timeout=5)
         bad=root/"bad";shutil.copytree(candidate,bad)
         with next(bad.glob("*-shared.zip")).open("ab") as stream:stream.write(b"tampered")
         try:compile_build(bad,root/"reject","portable")

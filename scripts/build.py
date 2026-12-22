@@ -16,13 +16,14 @@ def compile_build(candidate,out,mode,compiler=None):
     pin=parse_pin((ROOT/"config/foundation-pin.json").read_bytes(),"LFC-Windows")
     artifacts=verify_pin(candidate.absolute(),pin)
     out=out.absolute();out.mkdir(parents=True,exist_ok=True)
-    target=out/("lfc-windows-0.1.0-dev.1.exe" if mode=="windows" else "lfc-windows-portable-0.1.0-dev.1")
+    target=out/("lfc-windows-0.1.0-dev.2.exe" if mode=="windows" else "lfc-windows-portable-0.1.0-dev.2")
     if target.exists():raise ValueError("Use empty output directory")
     with tempfile.TemporaryDirectory(prefix="lfc-windows-build-") as temp:
         work=Path(temp);header=work/"foundation/presentation.hpp";header.parent.mkdir()
         with ZipFile(BytesIO(artifacts[pin["artifacts"][1]["name"]])) as archive:
             header.write_bytes(archive.read("native/windows/presentation.hpp"))
         sources=[str(ROOT/"src/application.cpp"),str(ROOT/("src/windows_main.cpp" if mode=="windows" else "src/portable_main.cpp"))]
+        if mode=="windows":sources.append(str(ROOT/"src/win32/window.cpp"))
         if mode=="portable":
             compiler=compiler or shutil.which("g++")
             if not compiler:raise ValueError("C++20 compiler unavailable")
