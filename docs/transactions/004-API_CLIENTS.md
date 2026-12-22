@@ -1,0 +1,7 @@
+# Windows 004 — Typed console and delegated Reg clients
+
+LFC-owned bounded JSON encoder/decoder and manifest-checked command field set, exact independently pinned Staff dev.17 console 1.1 and Reg dev.16 finance/privacy integration. Typed event scope, command and delegated registration resource/operation UUID validation, canonical bounded request JSON, fresh verified Staff session and distinct Reg bearer for desk/finance/vendor checks. No local role assertion, direct Reg store access or duplicate ledger. Each backend independently checks actual current role, proof and approval. No automatic ambiguous mutation retry; stable caller operation IDs for provider-supported retries; unavailable or denied response fails closed.
+
+Portable libcurl actual TLS test verifies Staff directory, real Reg lookup, reconciled net total, scoped privacy review queue, wrong separate proof denied, wrong fields rejected and canonical string escaping. Independently pinned two service artifacts and actual Staff reference/Reg fixture. Native WinHTTP source uses same Transport interface; actual native build/runtime not verified. Existing portable configuration/session/lifecycle tests retained.
+
+Test python tests/console_api.py /path/to/candidate /path/to/pinned-staff-dev.17.pyz /path/to/pinned-reg-dev.16.pyz; all fixtures synthetic. Typed feature views and actual native interaction follow. No real token input, credential store invocation, production development or GitHub Actions.

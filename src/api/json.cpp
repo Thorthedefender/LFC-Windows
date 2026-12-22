@@ -84,4 +84,30 @@ public:
 };
 }
 Json parse_json(std::string_view bytes){return Parser(bytes).parse();}
+namespace {
+void quote(std::string& out,const std::string& s){
+    if(s.size()>16384)bad();
+    valid_utf8(s);out+='"';
+    constexpr char HEX[]="0123456789abcdef";
+    for(unsigned char c:s){
+        switch(c){
+        case '"':out+="\\\"";break;case '\\':out+="\\\\";break;case '\b':out+="\\b";break;case '\f':out+="\\f";break;
+        case '\n':out+="\\n";break;case '\r':out+="\\r";break;case '\t':out+="\\t";break;
+        default:if(c<32){out+="\\u00";out+=HEX[c>>4];out+=HEX[c&15];}else out+=static_cast<char>(c);
+        }
+    }
+    out+='"';
+}
+void encode(std::string& out,const Json& j,unsigned depth,std::size_t& nodes){
+    if(depth>32||++nodes>10000||out.size()>262144)bad();
+    if(std::holds_alternative<std::nullptr_t>(j.value))out+="null";
+    else if(auto v=std::get_if<bool>(&j.value))out+=*v?"true":"false";
+    else if(auto v=std::get_if<std::int64_t>(&j.value)){if(*v>9007199254740991LL||*v< -9007199254740991LL)bad();out+=std::to_string(*v);}
+    else if(auto v=std::get_if<std::string>(&j.value))quote(out,*v);
+    else if(auto v=std::get_if<Array>(&j.value)){out+='[';bool first=true;for(const auto& x:*v){if(!first)out+=',';first=false;encode(out,x,depth+1,nodes);}out+=']';}
+    else {out+='{';bool first=true;for(const auto& [key,x]:std::get<Object>(j.value)){if(key.size()>256)bad();if(!first)out+=',';first=false;quote(out,key);out+=':';encode(out,x,depth+1,nodes);}out+='}';}
+    if(out.size()>262144)bad();
+}
+}
+std::string encode_json(const Json& value){std::string out;std::size_t nodes=0;encode(out,value,0,nodes);return out;}
 }

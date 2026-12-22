@@ -16,4 +16,5 @@ struct Json {
     template<class T> const T& as() const {return std::get<T>(value);}
 };
 Json parse_json(std::string_view bytes);
+std::string encode_json(const Json&);
 }
