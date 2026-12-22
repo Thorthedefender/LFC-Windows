@@ -40,7 +40,7 @@ def compile_build(candidate,out,mode,compiler=None):
                 command=[compiler,"/nologo","/std:c++20","/EHsc","/W4","/WX","/O2","/utf-8","/Brepro",
                          "/I"+str(work),*sources,"/Fe:"+str(target),"user32.lib","winhttp.lib","advapi32.lib","comdlg32.lib","gdi32.lib","/link","/INCREMENTAL:NO"]
             else:
-                command=[compiler,"-std=c++20","-Wall","-Wextra","-Werror","-O2","-I",str(work),*sources,"-o",str(target),
+                command=[compiler,"-std=c++20","-Wall","-Wextra","-Werror","-O2","-ffile-prefix-map="+str(ROOT)+"=.","-ffile-prefix-map="+str(work)+"=.","-I",str(work),*sources,"-o",str(target),
                          "-static","-luser32","-lwinhttp","-ladvapi32","-lcomdlg32","-lgdi32","-Wl,--no-insert-timestamp"]
         subprocess.run(command,check=True,cwd=work,timeout=120)
     if mode=="windows" and target.read_bytes()[:2]!=b"MZ":raise ValueError("Not a Windows executable")
