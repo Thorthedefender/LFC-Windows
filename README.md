@@ -1,16 +1,16 @@
 # LFC-Windows
 
-Louisiana Furry Convention, LLC **staff-only** native Windows workspace. Development 0.1.0-dev.12: actual x64 Windows EXE cross-build, LFC-owned typed provider clients and native controls, isolated fixture sign-in, scoped operations and encrypted offline device state. No attendee mode, live credentials, production deployment or official signature. The Windows 10+ x64 development target is provisional until Thor's target acceptance.
+Louisiana Furry Convention, LLC **staff-only** native Windows workspace. Development 0.1.0-dev.14: actual x64 Windows EXE cross-build, LFC-owned typed provider clients and native controls, isolated fixture sign-in, scoped operations and encrypted offline device state. No attendee mode, live credentials, production deployment or official signature. The connected Windows x64 development target requires OS Schannel TLS 1.3; physical Windows 11 acceptance remains provisional.
 
 ## Build and validate
 
-Use exact signed Foundation dev.18 development candidate; packages and proof are pinned in `config/foundation-pin.json`. Windows native build uses verified LLVM-MinGW 20261117 (LLVM 23.1.6, archive digest in `config/windows-cross-toolchain.json`) or a compatible MSVC/SDK; C++20. Portable tests use g++, libcurl, OpenSSL test-only encryption and ZBar test-only independent QR decode.
+Use exact signed Foundation dev.18 development candidate; packages and proof are pinned in `config/foundation-pin.json`. Windows native build uses verified LLVM-MinGW 20261117 (LLVM 23.1.6, archive digest in `config/windows-cross-toolchain.json`) and the exact Foundation34 static Schannel libcurl build; C++20. Portable tests use g++, libcurl, OpenSSL test-only encryption and ZBar test-only independent QR decode.
 
 ```sh
 python scripts/build.py --candidate /path/to/foundation-candidate --output-dir dist/portable --mode portable
 python tests/smoke.py /path/to/foundation-candidate
-python scripts/build.py --candidate /path/to/foundation-candidate --output-dir dist/windows --mode windows --compiler /path/to/bin/x86_64-w64-mingw32-clang++
-python tests/native_build.py /path/to/foundation-candidate /path/to/bin/x86_64-w64-mingw32-clang++
+python scripts/build.py --candidate /path/to/foundation-candidate --output-dir dist/windows --mode windows --compiler /path/to/bin/x86_64-w64-mingw32-clang++ --curl /path/to/verified-static-curl
+python tests/native_build.py /path/to/foundation-candidate /path/to/bin/x86_64-w64-mingw32-clang++ /path/to/verified-static-curl
 python tests/console_api.py /path/to/foundation-candidate /path/to/pinned-staff-dev18.pyz /path/to/pinned-reg-dev16.pyz
 python tests/offline_api.py /path/to/foundation-candidate /path/to/pinned-staff-dev18.pyz /path/to/pinned-reg-dev16.pyz
 ```
@@ -44,3 +44,5 @@ Enter only the **synthetic** Staff and optional same-actor Reg proof from privat
 Actual portable TLS tests and deterministic cross-builds cover owning service scopes, separate MFA proof, authorized shifts and operations, QR/reissue/check-in, reconciliation/refunds/exports, encrypted restricted incident handling, offline replay and revocation. Actual Windows GUI launch/interaction, printer/scanner hardware and physical venue/network/key-custody tests remain target gates. Test package manifest signature is not Authenticode or a production installer. Thor retains final product and deployment approval; GitHub Actions require his separate permission.
 
 **013 — independently signed staff Windows update offer, dev.13:** exact Foundation dev.27 pinned P-256 receipt verifier plus WinHTTP/CNG platform adapters independently check the fixed staff Windows test lane from a separately configured public-only source. Read-only command-line/default/protected workspace controls, no arbitrary URL, download or installer. Default has no approved test update channel; no stale/unsigned bypass. [013 evidence](docs/transactions/013-NATIVE_SIGNED_OFFER.md).
+
+**014 — connected private staff Windows workspace, dev.14:** launch the EXE and choose to connect to a signed private synthetic bench. Select its public `staff-windows.json` and independently type the full SHA-256 displayed on Pi. The imported Foundation34 profile fixes staff-only org/event/device and distinct console/logistics/offline HTTPS lanes; no arbitrary host or global trust install. Use separate short-lived staff and registration-staff proofs. Sign-in and work run asynchronously. Offline device is fixed by the signed profile; DPAPI scopes synthetic cache under LocalAppData/LFC/StaffSyntheticTest. Expiry closes local protected context. Loopback fixture remains available through the explicit historical `--fixture` path. Build from Foundation 020.15's exact static curl script and retain curl/LLVM/QR notices. Physical Windows TLS1.3, LAN, peripherals and final product approval are pending. No production or Actions. [014 evidence](docs/transactions/014-PRIVATE_CONNECTED_WORKSPACE.md).

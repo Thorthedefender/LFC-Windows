@@ -16,7 +16,9 @@ ROOT=Path(__file__).resolve().parents[1]
 def canonical(data):return json.dumps(data,sort_keys=True,separators=(",",":"),ensure_ascii=True).encode()
 def check_context(version,commit):
     if not VERSION.fullmatch(version) or not COMMIT.fullmatch(commit):raise ValueError("Exact development pin required")
-def names(version):return (f"lfc-windows-{version}.exe","TEST-README.txt","NAYUKI-LICENSE.txt","LLVM-LICENSE.txt")
+def names(version):
+    base=(f"lfc-windows-{version}.exe","TEST-README.txt","NAYUKI-LICENSE.txt","LLVM-LICENSE.txt")
+    return base+("CURL-LICENSE.txt",) if int(version.rsplit(".",1)[1])>=14 else base
 def describe(name,raw):return {"name":name,"size":len(raw),"sha256":sha256(raw).hexdigest()}
 def validate_exe(raw):
     if not 64<=len(raw)<=MAX or raw[:2]!=b"MZ":raise ValueError("Native PE required")
@@ -30,7 +32,10 @@ def pack(exe,version,commit,license_file,out):
     license_bytes=license_file.read_bytes()
     if not 100<len(license_bytes)<100000 or b"LLVM" not in license_bytes:raise ValueError("Toolchain license required")
     readme=b"LFC-Windows development test only. Unsigned PE, no Authenticode/installer. Verify separately supplied signed manifest and trusted public key. Use only disposable synthetic fixture. No real records.\n"
-    files=dict(zip(names(version),(raw,readme,text.encode(),license_bytes),strict=True))
+    payload=(raw,readme,text.encode(),license_bytes)
+    if int(version.rsplit(".",1)[1])>=14:
+        payload+=( (ROOT/"src/bench/THIRD_PARTY_CURL.txt").read_bytes(), )
+    files=dict(zip(names(version),payload,strict=True))
     manifest=canonical({"schema":1,"component":"LFC-Windows","profile":"test","version":version,"source_commit":commit,"artifacts":[describe(n,files[n]) for n in names(version)]})
     key=Ed25519PrivateKey.generate();sig=key.sign(DOMAIN+manifest);pub=key.public_key().public_bytes_raw()
     out.mkdir(parents=True,exist_ok=False)
