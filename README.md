@@ -89,3 +89,5 @@ Staff native workspace also includes a role-filtered category chooser (All opera
 **030 — reviewed ordinary staff roles:** exact named role choices, independent approval and commit on Staff32 console 1.6, transient review/expiry; no owner or Registration authority. [Evidence](docs/transactions/030-REVIEWED_STAFF_ROLE_WORKSPACE.md).
 
 **Round 3 031 — manual pairing compatibility:** masked native staff code field accepts the explicit nine-digit Windows-prefix short challenge or long legacy code; access bearer validation is unchanged. Exact Foundation63 source reference and Staff32/Reg27 owning artifacts verified actual C++ TLS short and long exchanges, scope, replay and logout. Immutable sequence8 remains F62; coordinated repin and physical acceptance remain separate. [Evidence](docs/transactions/031-MANUAL_PAIRING.md).
+
+**031.01 — exact Round 3 account pins:** [Evidence](docs/transactions/031.01-ROUND3_EXACT_PAIRING_PINS.md). Foundation65/Staff33/Reg28/Website30 actual paired short-code and reviewed HR tests passed; rebuilt Windows31 EXE unchanged. Physical acceptance pending.
