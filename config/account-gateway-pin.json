@@ -1,13 +1,13 @@
 {
   "provider": "LFC-Foundation",
-  "provider_commit": "b0b93ebc69e6f64d92781ae67fe30fb125b54183",
-  "provider_version": "0.1.0-dev.59",
+  "provider_commit": "3778ff94afa92e5833d7b89a97939f2959c2dfd1",
+  "provider_version": "0.1.0-dev.60",
   "reg": {
-    "artifact_sha256": "2194cde7e787ac6e63c725e28c2b6965261d9a64d3ea56d39d98ff147379db82",
-    "source_commit": "c50c4183ec21089e3236970c386989fb354a1111",
-    "version": "0.1.0-dev.24"
+    "artifact_sha256": "ef24c96b8335544250001978b570ba1268e3ac7d67f4faf27837b3a77ff36a6e",
+    "source_commit": "14e2bb13c24078bee62cc71919617a5a26a58183",
+    "version": "0.1.0-dev.25"
   },
-  "runtime_sha256": "eea8dd3effdae49b93eea71a5d29c9f4856db48c7f178453d8a532d99225082c",
+  "runtime_sha256": "8998835b44db4cda9086d5e6d07a3d1b1417f9894dac7f99857d935cd9d1db44",
   "schema_version": 1,
   "source_sha256": {
     "src/lfc_foundation/connector/accounts.py": "dec33b7f752094873ab26f07c8b553538adb7eec21c59dbef40c0ff67909f5b5",
@@ -16,9 +16,14 @@
     "src/lfc_foundation/ecosystem/lan_routes.py": "fc90928dfccc35a8f3c8f957ec0c64c42fb764e94416629058cf903168d6736e"
   },
   "staff": {
-    "artifact_sha256": "86e66043a7d7df576185181508ab18658e940529d258b103d1aa0e7c8f6f9a17",
-    "source_commit": "cb214205159e656571b87c2c99ff3e18b55f9e7b",
-    "version": "0.1.0-dev.28"
+    "artifact_sha256": "5ff7ecdc3154586d0c7a6d5075b00dcb9edf22b52f1dc5276b250ccdad7daa3c",
+    "source_commit": "1afa530470041a1c06121ca46e0c2f84c362136f",
+    "version": "0.1.0-dev.29"
   },
-  "status": "development-only"
+  "status": "development-only",
+  "website": {
+    "artifact_sha256": "de7bd37e6c913baa2b89afda3e4733d4d9679a8f4d8acabe600686c95c17bd92",
+    "source_commit": "d5894622d086f1d83ddae6c869bd61b8bc6e686e",
+    "version": "0.1.0-dev.26"
+  }
 }

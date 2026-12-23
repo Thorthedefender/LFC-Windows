@@ -1,4 +1,4 @@
-"""Actual Staff28 against exact Foundation59 and compiled native portable HR controller."""
+"""Actual Staff29 against exact Foundation60 and compiled native portable HR controller."""
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -13,7 +13,7 @@ def run(candidate,staff):
         contract=archive.read("staff_system/console/console-v1.json")
         assert sha256(contract).hexdigest()==pin["contract_sha256"] and contract==(ROOT/"config/staff-hr-console-v1.json").read_bytes()
         upstream=json.loads(archive.read("staff_system/foundation-pin.json"))
-    pyz=candidate/"lfc-foundation-0.1.0-dev.59.pyz"
+    pyz=candidate/"lfc-foundation-0.1.0-dev.60.pyz"
     assert sha256(pyz.read_bytes()).hexdigest()==next(a["sha256"] for a in upstream["artifacts"] if a["name"]==pyz.name)
     sys.path[:0]=[str(staff),str(pyz)]
     from lfc_foundation.config import Config
