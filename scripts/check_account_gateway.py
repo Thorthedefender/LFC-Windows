@@ -31,10 +31,10 @@ def main(foundation,staff,reg,compiler,website=None,candidate=None,android_jar=N
         if website is not None:
             from zipfile import ZipFile
             with ZipFile(staff) as archive:
-                if archive.read("staff_system/console/console-v1.json")!=(ROOT/"config/staff-console-v1.json").read_bytes():raise ValueError("Current Windows console contract mismatch")
+                if archive.read("staff_system/console/console-v1.json")!=(ROOT/"config/staff-hr-console-v1.json").read_bytes():raise ValueError("Current Windows console contract mismatch")
             if (android_jar is None)!=(android_probe is None):raise ValueError("Both Android JAR and paired probe required together.")
             android=[] if android_jar is None else ["--android-jar",str(android_jar),"--android-paired-probe",str(android_probe)]
-            subprocess.run([sys.executable,str(foundation/"scripts/account_bench.py"),"--foundation",str(candidate),"--staff",str(staff),
+            subprocess.run([sys.executable,str(foundation/"scripts/account_bench.py"),"--cohort","round2","--foundation",str(candidate),"--staff",str(staff),
                 "--reg",str(reg),"--website",str(website),"--self-test","--windows-paired-probe",str(probe),*android],check=True,timeout=130)
 
 if __name__=="__main__":

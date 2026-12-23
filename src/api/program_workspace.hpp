@@ -3,6 +3,7 @@
 #include "workspace_actions.hpp"
 #include "workboard_workspace.hpp"
 #include "shift_workspace.hpp"
+#include "hr_workspace.hpp"
 #include <optional>
 #include <functional>
 
@@ -13,6 +14,7 @@ using ProgramChoice=TargetChoice;
 class ProgramWorkspace final {
     ProgramVendor provider_;
     Context context_;
+    HrWorkspace hr_;
     std::optional<WorkboardWorkspace> workboard_;
     std::optional<ShiftWorkspace> shifts_;
     std::optional<ProgramView> program_;

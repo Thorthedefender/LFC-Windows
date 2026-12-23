@@ -197,14 +197,14 @@ void configure_program_controls(State& s){
             if(cmd=="logistics:task-advance"&&i==2){try{options=s.program->choices(cmd,i,s.now(),selected_program_value(s,0));}catch(...){}}
             else options=s.program->choices(cmd,i,s.now());
         }
-        for(auto& option:options){auto label=widen(option.label+" ["+option.value+"]");SendMessageW(box,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));}
+        for(auto& option:options){auto label=widen(HrWorkspace::selection_command(cmd)?option.label:option.label+" ["+option.value+"]");SendMessageW(box,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));}
         if(!options.empty())SendMessageW(box,CB_SETCURSEL,0,0);
         else ready=false;
         EnableWindow(box,!s.busy&&!options.empty());
     }
     if(s.refresh_targets){ShowWindow(s.refresh_targets,selecting?SW_SHOW:SW_HIDE);EnableWindow(s.refresh_targets,selecting&&!s.busy&&s.program!=nullptr);}
     if(selecting){
-        if(ProgramWorkspace::revision_field(cmd,1)){SendMessageW(s.fields[1],EM_SETREADONLY,TRUE,0);program_revision(s);}
+        if(ProgramWorkspace::revision_field(cmd,1)){SendMessageW(s.fields[1],EM_SETREADONLY,TRUE,0);program_revision(s);if(HrWorkspace::selection_command(cmd)){ShowWindow(s.fields[1],SW_HIDE);ShowWindow(s.labels[1],SW_HIDE);}}
         SetWindowTextW(s.run,L"Review exact target");EnableWindow(s.run,!s.busy&&ready);
         if(!fresh)EnableWindow(s.newid,FALSE);
         if(cmd!="panel-schedule"&&cmd!="logistics:announcement-publish")EnableWindow(s.newid,FALSE);
@@ -336,7 +336,7 @@ void end_account(HWND window,State& s){
 void refresh_program_targets(State& s){
     if(s.busy||!s.program||!s.session.current(s.now())||!s.bench_active()||!ProgramWorkspace::selection_command(command(s)))return;
     const auto selected=command(s);
-    const std::string read=ShiftWorkspace::selection_command(selected)?"shifts":WorkboardWorkspace::selection_command(selected)?"logistics:dashboard":selected.starts_with("panel-")?"program-admin":"vendor-admin";
+    const std::string read=HrWorkspace::selection_command(selected)?"hr-roster":ShiftWorkspace::selection_command(selected)?"shifts":WorkboardWorkspace::selection_command(selected)?"logistics:dashboard":selected.starts_with("panel-")?"program-admin":"vendor-admin";
     try{
         s.busy=true;enable_controls(s,false);result(s,"Refreshing exact eligible targets from owning Staff…");
         s.pending=std::async(std::launch::async,[&s,read]()->std::string{

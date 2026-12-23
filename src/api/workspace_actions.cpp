@@ -14,7 +14,9 @@ const std::vector<WorkspaceAction>& actions(){
         {"Create shift","shift-create","staff.shift.manage",{t("shift_id"),t("department"),t("name"),t("starts"),t("ends"),i("capacity")},false},
         {"Assign shift","shift-assign","staff.shift.manage",{t("shift"),t("member")},false},
         {"Apply for shift","shift-apply","staff.shift.read",{t("shift")},false},
-        {"Review shift application","shift-review","staff.shift.manage",{t("request_id"),b("approve")},false},
+        {"HR personnel and volunteer roster","hr-roster","staff.shift.manage",{},false},
+        {"Set personnel display label","hr-personnel-label","staff.shift.manage",{t("membership_id"),i("revision"),t("display_name")},false},
+        {"Review current volunteer request","hr-shift-review","staff.shift.manage",{t("request_id"),t("review"),b("approve")},false},
         {"Operational dashboard","logistics:dashboard","staff.shift.read",{},false},
         {"Create task","logistics:task-create","staff.shift.manage",{t("task"),t("dept"),t("assignee"),t("title")},false},
         {"Advance task","logistics:task-advance","staff.shift.read",{t("task"),i("expected"),t("target")},false},
@@ -70,10 +72,10 @@ std::string_view workspace_category(std::string_view command){
     if(command=="finance"||command=="privacy-queue"||command.starts_with("desk:privacy-")||command.starts_with("desk:refund-")||command.starts_with("desk:export-"))return "Finance and privacy";
     if(command.starts_with("desk:"))return "Registration desk";
     if(command.starts_with("incident-"))return "Safety";
-    if(command=="directory"||command=="event-publish"||command=="offboard"||command.starts_with("invite-"))return "Personnel and event";
+    if(command.starts_with("hr-")||command=="directory"||command=="event-publish"||command=="offboard"||command.starts_with("invite-"))return "Personnel and event";
     throw std::invalid_argument("Unregistered staff workspace command");
 }
-bool allowed(const WorkspaceAction& action,const Context& c){return action.permission.empty()||c.hints.contains(action.permission);}
+bool allowed(const WorkspaceAction& action,const Context& c){if(action.command.starts_with("hr-")&&!c.hints.contains("staff.membership.read"))return false;return action.permission.empty()||c.hints.contains(action.permission);}
 Object parse_fields(const WorkspaceAction& a,const std::vector<std::string>& values){
     if(values.size()!=a.fields.size())throw std::invalid_argument("Invalid fields");
     Object result;for(std::size_t idx=0;idx<values.size();++idx){

@@ -23,7 +23,7 @@ def compile_build(candidate,out,mode,compiler=None,test_update=None,curl=None):
     verify_bench_sources(ROOT,curl if mode=="windows" else None)
     if mode=="windows" and curl is None:raise ValueError("Exact verified static Schannel curl directory required")
     out=out.absolute();out.mkdir(parents=True,exist_ok=True)
-    target=out/("lfc-windows-0.1.0-dev.24.exe" if mode=="windows" else "lfc-windows-portable-0.1.0-dev.24")
+    target=out/("lfc-windows-0.1.0-dev.25.exe" if mode=="windows" else "lfc-windows-portable-0.1.0-dev.25")
     if target.exists():raise ValueError("Use empty output directory")
     with tempfile.TemporaryDirectory(prefix="lfc-windows-build-") as temp:
         work=Path(temp);header=work/"foundation/presentation.hpp";header.parent.mkdir()
@@ -34,12 +34,15 @@ def compile_build(candidate,out,mode,compiler=None,test_update=None,curl=None):
             (work/"fixture_update_config.hpp").write_text(cpp_source(test_update,"staff-windows"))
             sources.extend(str(ROOT/"src/update"/f"update_{name}.cpp") for name in ("receipt","source","cng","winhttp","stage","win_store","bench"))
             sources.extend(str(ROOT/"src/bench"/(name+".cpp")) for name in ("bench_profile","bench_profile_cng","bench_routes","bench_tls","bench_tls_curl","bench_import"))
-            manifest=(ROOT/"config/staff-console-v1.json").read_text()
+            contract=ROOT/"config/staff-hr-console-v1.json"
+            hr_pin=json.loads((ROOT/"config/staff-hr-console-pin.json").read_text())
+            if hashlib.sha256(contract.read_bytes()).hexdigest()!=hr_pin["contract_sha256"]:raise ValueError("HR console pin mismatch")
+            manifest=contract.read_text()
             (work/"fixture_contract.hpp").write_text('inline constexpr char fixture_console_contract[] = R"LFC('+manifest+')LFC";\n')
             qr=json.loads((ROOT/"config/qr-encoder-pin.json").read_text())
             for name,digest in qr["files"].items():
                 if hashlib.sha256((ROOT/"third_party/nayuki"/name).read_bytes()).hexdigest()!=digest:raise ValueError("QR encoder pin mismatch")
-        if mode=="windows":sources.extend(str(ROOT/f) for f in ("src/win32/window.cpp","src/win32/account_dialog.cpp","src/account/session.cpp","src/account/tls.cpp","src/win32/secure_transport.cpp","src/win32/credential_vault.cpp","src/win32/desk_vault.cpp","src/api/json.cpp","src/api/session.cpp","src/api/session_controller.cpp","src/api/transport_common.cpp","src/api/console.cpp","src/api/operations.cpp","src/api/desk.cpp","src/api/desk_workspace.cpp","src/api/program.cpp","src/api/program_workspace.cpp","src/api/workboard_workspace.cpp","src/api/shift_workspace.cpp","src/api/finance.cpp","src/api/safety.cpp","src/api/workspace_actions.cpp","src/offline/gateway.cpp","src/offline/queue.cpp","src/offline/file_storage.cpp","src/win32/dpapi_crypto.cpp","src/win32/fixture_workspace.cpp","src/hardware/badge.cpp","src/win32/badge_printer.cpp","third_party/nayuki/qrcodegen.cpp"))
+        if mode=="windows":sources.extend(str(ROOT/f) for f in ("src/win32/window.cpp","src/win32/account_dialog.cpp","src/account/session.cpp","src/account/tls.cpp","src/win32/secure_transport.cpp","src/win32/credential_vault.cpp","src/win32/desk_vault.cpp","src/api/json.cpp","src/api/session.cpp","src/api/session_controller.cpp","src/api/transport_common.cpp","src/api/console.cpp","src/api/operations.cpp","src/api/desk.cpp","src/api/desk_workspace.cpp","src/api/program.cpp","src/api/program_workspace.cpp","src/api/workboard_workspace.cpp","src/api/shift_workspace.cpp","src/api/hr_workspace.cpp","src/api/finance.cpp","src/api/safety.cpp","src/api/workspace_actions.cpp","src/offline/gateway.cpp","src/offline/queue.cpp","src/offline/file_storage.cpp","src/win32/dpapi_crypto.cpp","src/win32/fixture_workspace.cpp","src/hardware/badge.cpp","src/win32/badge_printer.cpp","third_party/nayuki/qrcodegen.cpp"))
         if mode=="portable":
             if test_update is not None:raise ValueError("Portable requires runtime fixture")
             compiler=compiler or shutil.which("g++")

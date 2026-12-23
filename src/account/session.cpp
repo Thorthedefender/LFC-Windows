@@ -95,7 +95,9 @@ std::string Session::provider(std::string_view role,bool get,std::string_view pa
     const auto target=lane(role);
     if(staff!=bound_proof||(!registration.empty()&&registration!=bound_proof)||!profile_.lanes.contains(target))deny();
     bench::Profile scope{};scope.audience="staff-windows";scope.org=profile_.scope.org;scope.event=profile_.scope.event;scope.device=profile_.device;scope.ports.emplace(role,1);
-    if(!bench::permitted(scope,role,get,path,staff,registration)||(get?!body.empty():body.empty()||body.size()>32768))deny();
+    const auto hr_prefix="/staff/v1/orgs/"+scope.org+"/events/"+scope.event+"/console/";
+    const bool hr=role=="console"&&!get&&registration.empty()&&(path==hr_prefix+"hr-roster"||path==hr_prefix+"hr-personnel-label"||path==hr_prefix+"hr-shift-review");
+    if((!hr&&!bench::permitted(scope,role,get,path,staff,registration))||(get?!body.empty():body.empty()||body.size()>32768))deny();
     const auto command=path.substr(path.rfind('/')+1);
     const bool paired=role=="offline"||(role=="console"&&(command=="desk"||command=="finance"||command=="vendor-verify"));
     if(paired!=!registration.empty()||(paired&&!profile_.paired_available()))deny();
