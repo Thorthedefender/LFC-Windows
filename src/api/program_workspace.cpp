@@ -43,12 +43,13 @@ const ProgramChoice& by_value(const std::vector<ProgramChoice>& choices,std::str
     auto row=std::find_if(choices.begin(),choices.end(),[&](const auto& c){return c.value==value;});if(row==choices.end())throw std::runtime_error("Select a registered current target");return *row;
 }
 }
-ProgramWorkspace::ProgramWorkspace(ConsoleClient& p,Context c,Transport* logistics):provider_(p,c.scope),context_(std::move(c)),hr_(p,context_),identity_(p,context_){if(logistics){workboard_.emplace(p,*logistics,context_);shifts_.emplace(p,*logistics,context_);}}
+ProgramWorkspace::ProgramWorkspace(ConsoleClient& p,Context c,Transport* logistics):provider_(p,c.scope),context_(std::move(c)),hr_(p,context_),identity_(p,context_),attendance_(p,context_){if(logistics){workboard_.emplace(p,*logistics,context_);shifts_.emplace(p,*logistics,context_);}}
 bool ProgramWorkspace::read_command(std::string_view c){return IdentityWorkspace::read_command(c)||HrWorkspace::read_command(c)||c=="program-admin"||c=="vendor-admin"||WorkboardWorkspace::read_command(c)||ShiftWorkspace::read_command(c);}
-bool ProgramWorkspace::selection_command(std::string_view c){return IdentityWorkspace::selection_command(c)||HrWorkspace::selection_command(c)||c=="panel-review"||c=="panel-schedule"||c=="panel-publish"||c=="panel-cancel"||c=="vendor-review"||c=="vendor-publish"||c=="vendor-cancel"||c=="vendor-verify"||WorkboardWorkspace::selection_command(c)||ShiftWorkspace::selection_command(c);}
-bool ProgramWorkspace::pick_field(std::string_view c,std::size_t i){if(IdentityWorkspace::selection_command(c))return IdentityWorkspace::pick_field(c,i);if(HrWorkspace::selection_command(c))return i==0; if(ShiftWorkspace::selection_command(c))return ShiftWorkspace::pick_field(c,i);if(WorkboardWorkspace::selection_command(c))return WorkboardWorkspace::pick_field(c,i);return c=="panel-schedule"?(i==1||i==2):selection_command(c)&&i==0;}
+bool ProgramWorkspace::selection_command(std::string_view c){return AttendanceWorkspace::selection_command(c)||IdentityWorkspace::selection_command(c)||HrWorkspace::selection_command(c)||c=="panel-review"||c=="panel-schedule"||c=="panel-publish"||c=="panel-cancel"||c=="vendor-review"||c=="vendor-publish"||c=="vendor-cancel"||c=="vendor-verify"||WorkboardWorkspace::selection_command(c)||ShiftWorkspace::selection_command(c);}
+bool ProgramWorkspace::pick_field(std::string_view c,std::size_t i){if(AttendanceWorkspace::selection_command(c))return AttendanceWorkspace::pick_field(c,i);if(IdentityWorkspace::selection_command(c))return IdentityWorkspace::pick_field(c,i);if(HrWorkspace::selection_command(c))return i==0; if(ShiftWorkspace::selection_command(c))return ShiftWorkspace::pick_field(c,i);if(WorkboardWorkspace::selection_command(c))return WorkboardWorkspace::pick_field(c,i);return c=="panel-schedule"?(i==1||i==2):selection_command(c)&&i==0;}
 bool ProgramWorkspace::revision_field(std::string_view c,std::size_t i){return IdentityWorkspace::revision_field(c,i)||((HrWorkspace::selection_command(c)||c=="panel-publish"||c=="panel-cancel"||c=="logistics:task-advance")&&i==1);}
 bool ProgramWorkspace::fresh(std::string_view c,std::int64_t now)const{
+    if(AttendanceWorkspace::selection_command(c))return attendance_.fresh(c,now);
     if(IdentityWorkspace::read_command(c)||IdentityWorkspace::selection_command(c))return identity_.fresh(now);
     if(HrWorkspace::read_command(c)||HrWorkspace::selection_command(c))return hr_.fresh(now);
     if(ShiftWorkspace::read_command(c)||ShiftWorkspace::selection_command(c))return shifts_&&shifts_->fresh(c,now);
@@ -56,15 +57,16 @@ bool ProgramWorkspace::fresh(std::string_view c,std::int64_t now)const{
     if(!context_.active(now)||!context_.hints.contains(permission(c)))return false;
     return panel(c)?program_.has_value()&&now<program_until_:vendor(c)&&vendors_.has_value()&&now<vendor_until_;
 }
-void ProgramWorkspace::clear()noexcept{identity_.clear();hr_.clear();if(shifts_)shifts_->clear();if(workboard_)workboard_->clear();program_.reset();vendors_.reset();program_until_=vendor_until_=0;}
+void ProgramWorkspace::clear()noexcept{attendance_.clear();identity_.clear();hr_.clear();if(shifts_)shifts_->clear();if(workboard_)workboard_->clear();program_.reset();vendors_.reset();program_until_=vendor_until_=0;}
 void ProgramWorkspace::expire(std::int64_t now)noexcept{
-    identity_.expire(now);hr_.expire(now);
+    attendance_.expire(now);identity_.expire(now);hr_.expire(now);
     if(shifts_)shifts_->expire(now);
     if(workboard_)workboard_->expire(now);
     if(!context_.active(now)||now>=program_until_){program_.reset();program_until_=0;}
     if(!context_.active(now)||now>=vendor_until_){vendors_.reset();vendor_until_=0;}
 }
 std::string ProgramWorkspace::load(std::string_view c,std::string_view proof,const std::function<std::int64_t()>& clock){
+    if(c=="attendance-shifts")return attendance_.load(proof,clock);
     if(IdentityWorkspace::read_command(c))return identity_.load(proof,clock);
     if(HrWorkspace::read_command(c))return hr_.load(proof,clock);
     if(ShiftWorkspace::read_command(c)){if(!shifts_)throw std::runtime_error("Shift workspace unavailable");return shifts_->load(c,proof,clock);}
@@ -74,6 +76,7 @@ std::string ProgramWorkspace::load(std::string_view c,std::string_view proof,con
     vendors_.reset();vendor_until_=0;auto v=provider_.vendors(proof);if(!context_.active(clock()))throw std::runtime_error("Session expired");vendor_until_=std::min(context_.expires,clock()+30);vendors_=std::move(v);return describe(*vendors_);
 }
 std::vector<ProgramChoice> ProgramWorkspace::choices(std::string_view c,std::size_t i,std::int64_t now,std::string_view selected)const{
+    if(AttendanceWorkspace::selection_command(c))return attendance_.choices(c,i,now,selected);
     if(IdentityWorkspace::selection_command(c))return identity_.choices(c,i,now);
     if(HrWorkspace::selection_command(c))return i==0?hr_.choices(c,now):std::vector<ProgramChoice>{};
     if(ShiftWorkspace::selection_command(c))return shifts_?shifts_->choices(c,i,now):std::vector<ProgramChoice>{};
@@ -108,6 +111,7 @@ std::string ProgramWorkspace::revision(std::string_view c,std::string_view selec
     return std::to_string(found->revision);
 }
 Object ProgramWorkspace::prepare(const WorkspaceAction& action,std::vector<std::string> values,std::int64_t now)const{
+    if(AttendanceWorkspace::selection_command(action.command))return attendance_.prepare(action,std::move(values),now);
     if(IdentityWorkspace::selection_command(action.command))return identity_.prepare(action,std::move(values),now);
     if(HrWorkspace::selection_command(action.command))return hr_.prepare(action,std::move(values),now);
     if(ShiftWorkspace::selection_command(action.command)){if(!shifts_)throw std::runtime_error("Shift workspace unavailable");return shifts_->prepare(action,std::move(values),now);}
@@ -124,6 +128,7 @@ Object ProgramWorkspace::prepare(const WorkspaceAction& action,std::vector<std::
     return parse_fields(action,values);
 }
 std::string ProgramWorkspace::review(const WorkspaceAction& a,const Object& fields,std::int64_t now)const{
+    if(AttendanceWorkspace::selection_command(a.command))return attendance_.review(a,fields,now);
     if(IdentityWorkspace::selection_command(a.command))return identity_.review(a,fields,now);
     if(HrWorkspace::selection_command(a.command))return hr_.review(a,fields,now);
     if(ShiftWorkspace::selection_command(a.command)){if(!shifts_)throw std::runtime_error("Shift workspace unavailable");return shifts_->review(a,fields,now);}
@@ -138,6 +143,7 @@ std::string ProgramWorkspace::review(const WorkspaceAction& a,const Object& fiel
     return out+"\r\nConfirm this exact synthetic operation? Owning provider rechecks scope and state.";
 }
 std::string ProgramWorkspace::execute(WorkspaceActions& ui,const WorkspaceAction& a,const Object& fields,DeskProof proof,const std::function<std::int64_t()>& clock){
+    if(AttendanceWorkspace::selection_command(a.command))return attendance_.execute(ui,a,fields,proof,clock);
     if(IdentityWorkspace::selection_command(a.command))return identity_.execute(ui,a,fields,proof,clock);
     if(HrWorkspace::selection_command(a.command))return hr_.execute(ui,a,fields,proof,clock);
     if(ShiftWorkspace::selection_command(a.command)){if(!shifts_)throw std::runtime_error("Shift workspace unavailable");return shifts_->execute(ui,a,fields,proof,clock);}

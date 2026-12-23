@@ -5,6 +5,7 @@
 #include "shift_workspace.hpp"
 #include "hr_workspace.hpp"
 #include "hr_identity_workspace.hpp"
+#include "attendance_workspace.hpp"
 #include <optional>
 #include <functional>
 
@@ -17,6 +18,7 @@ class ProgramWorkspace final {
     Context context_;
     HrWorkspace hr_;
     IdentityWorkspace identity_;
+    AttendanceWorkspace attendance_;
     std::optional<WorkboardWorkspace> workboard_;
     std::optional<ShiftWorkspace> shifts_;
     std::optional<ProgramView> program_;
@@ -30,6 +32,7 @@ public:
     static bool revision_field(std::string_view command,std::size_t index);
     bool fresh(std::string_view command,std::int64_t now)const;
     void clear() noexcept;
+    void clear_attendance()noexcept{attendance_.clear();}
     void expire(std::int64_t now)noexcept;
     std::string load(std::string_view command,std::string_view proof,const std::function<std::int64_t()>& clock);
     std::vector<ProgramChoice> choices(std::string_view command,std::size_t index,std::int64_t now,std::string_view selected={})const;

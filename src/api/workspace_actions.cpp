@@ -14,6 +14,8 @@ const std::vector<WorkspaceAction>& actions(){
         {"Create shift","shift-create","staff.shift.manage",{t("shift_id"),t("department"),t("name"),t("starts"),t("ends"),i("capacity")},false},
         {"Assign shift","shift-assign","staff.shift.manage",{t("shift"),t("member")},false},
         {"Apply for shift","shift-apply","staff.shift.read",{t("shift")},false},
+        {"Assigned shift attendance roster","hr-attendance-roster","staff.shift.manage",{t("shift_id")},false},
+        {"Review attendance transition","hr-attendance-transition","staff.shift.manage",{t("shift_id"),t("membership_id"),t("review"),t("target")},false},
         {"HR personnel and volunteer roster","hr-roster","staff.shift.manage",{},false},
         {"Set personnel display label","hr-personnel-label","staff.shift.manage",{t("membership_id"),i("revision"),t("display_name")},false},
         {"Review current volunteer request","hr-shift-review","staff.shift.manage",{t("request_id"),t("review"),b("approve")},false},
@@ -76,7 +78,7 @@ std::string_view workspace_category(std::string_view command){
     if(command.starts_with("hr-")||command=="directory"||command=="event-publish"||command=="offboard"||command.starts_with("invite-"))return "Personnel and event";
     throw std::invalid_argument("Unregistered staff workspace command");
 }
-bool allowed(const WorkspaceAction& action,const Context& c){if(action.command.starts_with("hr-")&&!c.hints.contains("staff.membership.read"))return false;if(action.command=="hr-identity-roster")return c.hints.contains("staff.membership.grant")||c.hints.contains("staff.membership.revoke");return action.permission.empty()||c.hints.contains(action.permission);}
+bool allowed(const WorkspaceAction& action,const Context& c){if(action.command.starts_with("hr-")&&!c.hints.contains("staff.membership.read"))return false;if(action.command.starts_with("hr-attendance-")&&!c.hints.contains("staff.shift.read"))return false;if(action.command=="hr-identity-roster")return c.hints.contains("staff.membership.grant")||c.hints.contains("staff.membership.revoke");return action.permission.empty()||c.hints.contains(action.permission);}
 Object parse_fields(const WorkspaceAction& a,const std::vector<std::string>& values){
     if(values.size()!=a.fields.size())throw std::invalid_argument("Invalid fields");
     Object result;for(std::size_t idx=0;idx<values.size();++idx){
