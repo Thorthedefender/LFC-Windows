@@ -14,6 +14,7 @@ struct WorkspaceAction {
 };
 const std::vector<WorkspaceAction>& actions();
 bool allowed(const WorkspaceAction&,const Context&);
+std::string_view workspace_category(std::string_view command);
 Object parse_fields(const WorkspaceAction&,const std::vector<std::string>&);
 std::string present(const Json&,std::size_t limit=60000);
 /** Actual fixture UI controller uses the same exact reviewed provider API. */

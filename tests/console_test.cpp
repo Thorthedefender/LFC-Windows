@@ -66,8 +66,30 @@ int main(int argc,char** argv){
     assert(ops.members(staff).size()==3);
     lfc::api::Shift shift{"aabbccdd-1234-4321-a123-abcde1234590",argv[11],"Synthetic shift","2027-01-15T01:00:00.000Z","2027-01-15T02:00:00.000Z",2};
     assert(ops.create_shift(shift,staff)=="created");
-    assert(ops.assign_shift(shift.id,argv[12],staff)=="assigned");
+    lfc::api::ShiftWorkspace shifts(client,logistics,context);lfc::api::WorkspaceActions shift_ui(client,logistics,scope);
+    auto shift_action=[&](std::string_view name){return *std::find_if(lfc::api::actions().begin(),lfc::api::actions().end(),[&](auto& a){return a.command==name;});};
+    auto apply_shift=shift_action("shift-apply"),assign_shift=shift_action("shift-assign");
+    std::int64_t shift_now=1800000000;auto shift_clock=[&]{return shift_now;};
+    assert(shifts.load("shifts",staff,shift_clock).find("Synthetic shift")!=std::string::npos);
+    assert(shifts.choices("shift-apply",0,shift_now).at(0).value==shift.id);
+    bool rejected_shift=false;try{shifts.prepare(apply_shift,{"aabbccdd-1234-4321-a123-abcde1234fff"},shift_now);}catch(const std::exception&){rejected_shift=true;}assert(rejected_shift);
+    auto application=shifts.prepare(apply_shift,{shift.id},shift_now);
+    assert(shifts.review(apply_shift,application,shift_now).find("Synthetic shift")!=std::string::npos);
+    shift_now+=30;rejected_shift=false;try{shifts.execute(shift_ui,apply_shift,application,{staff,{}},shift_clock);}catch(const std::exception&){rejected_shift=true;}assert(rejected_shift);
+    shift_now=1800000000;shifts.load("shifts",staff,shift_clock);
+    application=shifts.prepare(apply_shift,{shift.id},shift_now);
+    assert(shifts.execute(shift_ui,apply_shift,application,{staff,{ }},shift_clock).find("pending")!=std::string::npos);
+    assert(!shifts.fresh("shift-apply",shift_now));
+    shifts.load("shifts",staff,shift_clock);
+    auto active=shifts.choices("shift-assign",1,shift_now);assert(std::any_of(active.begin(),active.end(),[&](auto& row){return row.value==argv[12];}));
+    auto assigned=shifts.prepare(assign_shift,{shift.id,argv[12]},shift_now);
+    assert(shifts.review(assign_shift,assigned,shift_now).find("membership")!=std::string::npos);
+    assert(shifts.execute(shift_ui,assign_shift,assigned,{staff,{}},shift_clock).find("assigned")!=std::string::npos);
     assert(ops.assign_shift(shift.id,argv[12],staff)=="already-assigned");
+    auto no_directory=context;no_directory.hints.erase("staff.membership.read");lfc::api::ShiftWorkspace limited_shift(client,logistics,no_directory);
+    limited_shift.load("shifts",staff,shift_clock);assert(limited_shift.choices("shift-assign",1,shift_now).empty());
+    rejected_shift=false;try{limited_shift.prepare(assign_shift,{shift.id,argv[12]},shift_now);}catch(const std::exception&){rejected_shift=true;}assert(rejected_shift);
+
     assert(ops.shifts(staff).at(0).name=="Synthetic shift");
     std::string task="aabbccdd-1234-4321-a123-abcde1234591";
     assert(ops.create_task(task,argv[11],argv[12],"Synthetic task",staff)=="assigned");
@@ -300,6 +322,10 @@ int main(int argc,char** argv){
     lfc::api::WorkspaceActions controls(client,logistics,scope);
     const auto& registry=lfc::api::actions();
     for(const auto& action:registry){
+        assert(!lfc::api::workspace_category(action.command).empty());
+        if(action.command=="shift-apply")assert(lfc::api::workspace_category(action.command)=="Shifts");
+        if(action.command=="desk:checkin")assert(lfc::api::workspace_category(action.command)=="Registration desk");
+        if(action.command=="finance")assert(lfc::api::workspace_category(action.command)=="Finance and privacy");
         if(action.command=="directory"){assert(lfc::api::allowed(action,context));assert(controls.invoke(action,lfc::api::parse_fields(action,{}),proofs).as<lfc::api::Object>().at("items").as<lfc::api::Array>().size()==3);}
         if(action.command=="logistics:dashboard"){assert(!lfc::api::present(controls.invoke(action,{},proofs)).empty());}
         if(action.command=="incident-queue"){assert(!lfc::api::allowed(action,context));auto safety_context=lfc::api::fetch_session(transport,scope,safety_proof,1800000000);assert(lfc::api::allowed(action,safety_context));assert(controls.invoke(action,lfc::api::parse_fields(action,{"10"}),{safety_proof,{}}).as<lfc::api::Object>().at("incidents").as<lfc::api::Array>().empty());}
