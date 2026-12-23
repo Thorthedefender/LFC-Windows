@@ -1,6 +1,6 @@
 # LFC-Windows
 
-Louisiana Furry Convention, LLC **staff-only** native Windows workspace. Development 0.1.0-dev.28: actual x64 Windows EXE cross-build, LFC-owned typed provider clients and native controls, isolated fixture sign-in, scoped operations and encrypted offline device state. No attendee mode, live credentials, production deployment or official signature. The connected Windows x64 development target requires OS Schannel TLS 1.3; physical Windows 11 acceptance remains provisional.
+Louisiana Furry Convention, LLC **staff-only** native Windows workspace. Development 0.1.0-dev.29 (local HR review candidate): actual x64 Windows EXE cross-build, LFC-owned typed provider clients and native controls, isolated fixture sign-in, scoped operations and encrypted offline device state. No attendee mode, live credentials, production deployment or official signature. The connected Windows x64 development target requires OS Schannel TLS 1.3; physical Windows 11 acceptance remains provisional.
 
 ## Build and validate
 
@@ -83,3 +83,5 @@ Staff native workspace also includes a role-filtered category chooser (All opera
 **027 — reviewed shift attendance:** [Evidence](docs/transactions/027-REVIEWED_SHIFT_ATTENDANCE.md). Exact Foundation59 account transport and Staff28/Reg24 cohort; only current paired Windows account with authorized named shift/personnel selection, complete fresh before-state, exact review and provider attendance state. Historical legacy signed kit remains separate; no payroll, real records or physical acceptance.
 
 **028 — exact current ordinary-staff cohort:** Foundation60/Staff29/Reg25/Website26 account test cohort independently pinned. Existing staff-only console 1.4 HR attendance and historic presentation/update/bench pins unchanged; no Master wake commands or new staff authorization. [028 evidence](docs/transactions/028-FOUNDATION60_COMMON_RUNTIME.md).
+
+**029 — named primary department affiliation, dev.29:** choose named current scoped personnel and current/target department (including explicit Clear primary department (unassigned)), read a provider-bound full before/after/revision review, then separately confirm the exact current selection within 30 seconds. This does not grant access, change roles or modify shift assignment. Exact Staff31 console 1.5 direct synthetic TLS and current Foundation61/Staff31/Reg26/Website28 paired one-origin gateway, including native C++ reviewed assignment/clear and unchanged Android23 pairing, passed. Physical Windows acceptance remains pending. [029 evidence](docs/transactions/029-PRIMARY_DEPARTMENT_AFFILIATION.md).

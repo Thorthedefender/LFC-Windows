@@ -2,6 +2,8 @@
 #include "../src/api/json.hpp"
 #include "../src/api/session.hpp"
 #include "../src/api/finance.hpp"
+#include "../src/api/department_workspace.hpp"
+#include <algorithm>
 #include "../src/offline/gateway.hpp"
 #include <openssl/evp.h>
 #include <openssl/x509.h>
@@ -65,7 +67,8 @@ int main(int argc,char** argv){
         if(o.contains("paired_device")){
             const auto& p=session->profile();require(p.paired_available()&&p.device==get("paired_device")&&p.trust_fingerprint==fingerprint);
             api::DeskProof proofs{account::bound_proof,account::bound_proof};
-            api::ConsoleClient typed(console,file(get("console_contract")));
+            auto contract=file(get("console_contract"));
+            api::ConsoleClient typed(console,contract);
             if(o.contains("round2_hr")&&o.at("round2_hr").as<bool>()){
                 auto roster=typed.invoke(p.scope,"hr-roster",{},account::bound_proof).as<api::Object>();
                 require(roster.at("pending").as<api::Array>().empty());
@@ -81,6 +84,43 @@ int main(int argc,char** argv){
                 }
                 require(found);
                 std::cout<<"Actual paired Windows HR revision-checked owning label and stale denial passed.\n";
+            }
+            // Only the newly pinned console1.5 paired cohort has department capability.
+            if(api::parse_json(contract).as<api::Object>().at("version").as<std::string>()=="1.5.0"){
+                auto clock=[&]{return session->fixture_clock();};
+                api::DepartmentWorkspace departments(typed,context);
+                api::WorkspaceActions workspace(typed,logistics,p.scope);
+                auto act=[](std::string_view cmd)->const api::WorkspaceAction&{for(auto& a:api::actions())if(a.command==cmd)return a;throw std::runtime_error("Missing department action");};
+                constexpr auto preview="hr-department-preview",confirm="hr-department-confirm";
+                auto find_person=[&]{
+                    auto people=departments.choices(preview,0,clock());
+                    auto row=std::find_if(people.begin(),people.end(),[](const auto& choice){return choice.label.find("Synthetic volunteer Rowan native-reviewed")!=std::string::npos;});
+                    require(row!=people.end());return row->value;
+                };
+                auto row=[&](const std::string& member){
+                    auto roster=typed.invoke(p.scope,"hr-department-roster",{},account::bound_proof).as<api::Object>();
+                    for(auto& v:roster.at("personnel").as<api::Array>())if(v.as<api::Object>().at("membership_id").as<std::string>()==member)return v.as<api::Object>();
+                    throw std::runtime_error("Known named member unavailable");
+                };
+                departments.load(account::bound_proof,clock);auto member=find_person();
+                auto before=row(member);require(std::holds_alternative<std::nullptr_t>(before.at("department").value));
+                auto old_revision=before.at("revision").as<std::int64_t>();
+                auto targets=departments.choices(preview,1,clock(),member);
+                auto choice=std::find_if(targets.begin(),targets.end(),[](const auto& v){return v.value!="unassigned";});require(choice!=targets.end());auto target=choice->value;
+                auto mutate=[&](std::string destination){
+                    auto pfields=departments.prepare(act(preview),{member,destination},clock());
+                    auto reviewed=departments.execute(workspace,act(preview),pfields,{account::bound_proof,{}},clock);
+                    require(reviewed.find("Synthetic volunteer Rowan native-reviewed")!=std::string::npos);
+                    auto exact=departments.prepare(act(confirm),{member,destination,"ignored"},clock());
+                    require(departments.review(act(confirm),exact,clock()).find("Confirm this exact primary department change?")!=std::string::npos);
+                    require(departments.execute(workspace,act(confirm),exact,{account::bound_proof,{}},clock).find("updated")!=std::string::npos);
+                    denied([&]{typed.invoke(p.scope,confirm,exact,account::bound_proof);});
+                };
+                mutate(target);
+                auto assigned=row(member);require(assigned.at("department").as<api::Object>().at("id").as<std::string>()==target&&assigned.at("revision").as<std::int64_t>()==old_revision+1);
+                departments.load(account::bound_proof,clock);mutate("unassigned");
+                auto cleared=row(member);require(std::holds_alternative<std::nullptr_t>(cleared.at("department").value)&&cleared.at("revision").as<std::int64_t>()==old_revision+2);
+                std::cout<<"Actual paired Windows named primary department reviewed assignment/clear and stale review denial passed.\n";
             }
             api::RegistrationDesk desk(typed,p.scope);
             auto lookup=desk.lookup(get("attendee_ref"),get("lookup_operation"),proofs);

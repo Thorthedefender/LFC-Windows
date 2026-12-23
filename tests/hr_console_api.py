@@ -60,7 +60,7 @@ def run(candidate,staff):
         cert,key=root/"cert.pem",root/"key.pem"
         subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-sha256","-nodes","-keyout",str(key),"-out",str(cert),"-days","1","-subj","/CN=synthetic-hr","-addext","subjectAltName=IP:127.0.0.1","-addext","basicConstraints=critical,CA:TRUE"],check=True,capture_output=True,timeout=20)
         target=root/"native-hr"
-        sources=[ROOT/"src/api"/f for f in ("json.cpp","transport_common.cpp","curl_transport.cpp","session.cpp","console.cpp","operations.cpp","desk.cpp","desk_workspace.cpp","program.cpp","program_workspace.cpp","workboard_workspace.cpp","shift_workspace.cpp","hr_workspace.cpp","hr_identity_workspace.cpp","attendance_workspace.cpp","workspace_actions.cpp")]
+        sources=[ROOT/"src/api"/f for f in ("json.cpp","transport_common.cpp","curl_transport.cpp","session.cpp","console.cpp","operations.cpp","desk.cpp","desk_workspace.cpp","program.cpp","program_workspace.cpp","workboard_workspace.cpp","shift_workspace.cpp","hr_workspace.cpp","hr_identity_workspace.cpp","attendance_workspace.cpp","department_workspace.cpp","workspace_actions.cpp")]
         # Desk dependency used by the shared typed UI registry.
         sources.extend([ROOT/"src/offline/file_storage.cpp",ROOT/"src/offline/openssl_crypto.cpp"])
         subprocess.run(["g++","-std=c++20","-Wall","-Wextra","-Werror","-O0",str(ROOT/"tests/hr_console_test.cpp"),*map(str,sources),"-lcurl","-lcrypto","-o",str(target)],check=True,timeout=90)

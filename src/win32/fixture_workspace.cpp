@@ -118,7 +118,7 @@ void list_categories(State& s){
     else if(s.session.context()){
         s.categories.push_back("All operations");
         for(std::string_view group:{"Registration desk","Shifts","Workboard and inventory","Program and rooms","Vendor applications","Personnel and event","Finance and privacy","Safety"}){
-            bool eligible=std::any_of(actions().begin(),actions().end(),[&](const auto& a){return workspace_category(a.command)==group&&(!AttendanceWorkspace::selection_command(a.command)||s.cfg.account_session)&&allowed(a,*s.session.context())&&(!a.reg||!s.reg.empty());});
+            bool eligible=std::any_of(actions().begin(),actions().end(),[&](const auto& a){return workspace_category(a.command)==group&&(!(AttendanceWorkspace::selection_command(a.command)||DepartmentWorkspace::command(a.command))||s.cfg.account_session)&&allowed(a,*s.session.context())&&(!a.reg||!s.reg.empty());});
             if(eligible)s.categories.emplace_back(group);
         }
         if(offline_ready(s))s.categories.push_back("Offline device");
@@ -138,7 +138,7 @@ void list(State& s){
     }
     if(!s.session.context())return;
     auto group=active_category(s);
-    for(std::size_t i=0;i<actions().size();++i){const auto& a=actions()[i];if((group=="All operations"||workspace_category(a.command)==group)&&(!AttendanceWorkspace::selection_command(a.command)||s.cfg.account_session)&&allowed(a,*s.session.context())&&(!a.reg||!s.reg.empty())){
+    for(std::size_t i=0;i<actions().size();++i){const auto& a=actions()[i];if((group=="All operations"||workspace_category(a.command)==group)&&(!(AttendanceWorkspace::selection_command(a.command)||DepartmentWorkspace::command(a.command))||s.cfg.account_session)&&allowed(a,*s.session.context())&&(!a.reg||!s.reg.empty())){
         SendMessageW(s.selector,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(widen(a.label).c_str()));s.visible.push_back(i);}}
     if((group=="All operations"||group=="Offline device")&&offline_ready(s)){
         std::size_t offset=0;for(const auto* n:{L"Offline enroll and lease",L"Offline load existing cache",L"Offline queue scan",L"Offline reconcile",L"Offline revoke"}){
@@ -195,20 +195,24 @@ void configure_program_controls(State& s){
         if(!pick)continue;
         ShowWindow(s.fields[i],SW_HIDE);
         if(fresh){
-            if(cmd=="hr-attendance-transition"&&i==3){try{options=s.program->choices(cmd,i,s.now(),selected_program_value(s,1));}catch(...){}}
+            if(DepartmentWorkspace::selection_command(cmd)&&i==1){try{options=s.program->choices(cmd,i,s.now(),selected_program_value(s,0));}catch(...){}}
+            else if(cmd=="hr-attendance-transition"&&i==3){try{options=s.program->choices(cmd,i,s.now(),selected_program_value(s,1));}catch(...){}}
             else if(cmd=="logistics:task-advance"&&i==2){try{options=s.program->choices(cmd,i,s.now(),selected_program_value(s,0));}catch(...){}}
             else options=s.program->choices(cmd,i,s.now());
         }
-        for(auto& option:options){auto label=widen((HrWorkspace::selection_command(cmd)||IdentityWorkspace::selection_command(cmd)||AttendanceWorkspace::selection_command(cmd))?option.label:option.label+" ["+option.value+"]");SendMessageW(box,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));}
+        bool inserted=true;
+        for(std::size_t index=0;index<options.size();++index){auto& option=options[index];auto label=widen((HrWorkspace::selection_command(cmd)||IdentityWorkspace::selection_command(cmd)||AttendanceWorkspace::selection_command(cmd)||DepartmentWorkspace::selection_command(cmd))?option.label:option.label+" ["+option.value+"]");auto actual=SendMessageW(box,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));
+            if(DepartmentWorkspace::selection_command(cmd)&&actual!=static_cast<LRESULT>(index)){inserted=false;break;}}
+        if(!inserted){SendMessageW(box,CB_RESETCONTENT,0,0);options.clear();}
         if(!options.empty())SendMessageW(box,CB_SETCURSEL,0,0);
         else ready=false;
         EnableWindow(box,!s.busy&&!options.empty());
     }
     if(s.refresh_targets){ShowWindow(s.refresh_targets,selecting?SW_SHOW:SW_HIDE);EnableWindow(s.refresh_targets,selecting&&!s.busy&&s.program!=nullptr);}
     if(selecting){
-        if(cmd=="hr-attendance-transition"){ShowWindow(s.fields[2],SW_HIDE);ShowWindow(s.labels[2],SW_HIDE);SetWindowTextW(s.fields[2],L"");}
+        if(cmd=="hr-attendance-transition"||cmd=="hr-department-confirm"){ShowWindow(s.fields[2],SW_HIDE);ShowWindow(s.labels[2],SW_HIDE);SetWindowTextW(s.fields[2],L"");}
         if(ProgramWorkspace::revision_field(cmd,1)){SendMessageW(s.fields[1],EM_SETREADONLY,TRUE,0);program_revision(s);if(HrWorkspace::selection_command(cmd)||IdentityWorkspace::selection_command(cmd)){ShowWindow(s.fields[1],SW_HIDE);ShowWindow(s.labels[1],SW_HIDE);}}
-        SetWindowTextW(s.run,cmd=="hr-attendance-roster"?L"Read selected shift roster":L"Review exact target");EnableWindow(s.run,!s.busy&&ready);
+        SetWindowTextW(s.run,cmd=="hr-attendance-roster"?L"Read selected shift roster":cmd=="hr-department-preview"?L"Read exact department preview":cmd=="hr-department-confirm"?L"Confirm exact department":L"Review exact target");EnableWindow(s.run,!s.busy&&ready);
         if(!fresh)EnableWindow(s.newid,FALSE);
         if(cmd!="panel-schedule"&&cmd!="logistics:announcement-publish")EnableWindow(s.newid,FALSE);
     }else if(reading){SetWindowTextW(s.run,L"Refresh owning view");EnableWindow(s.newid,FALSE);}
@@ -247,6 +251,7 @@ void show_fields(State& s){
     else if(cmd=="desk:reissue")spec.clear();
     else if(s.desk)s.desk->clear_lookup();
     if(s.program&&!AttendanceWorkspace::selection_command(cmd))s.program->clear_attendance();
+    if(s.program&&!DepartmentWorkspace::command(cmd))s.program->clear_departments();
     if(s.program&&!ProgramWorkspace::read_command(cmd)&&!ProgramWorkspace::selection_command(cmd))s.program->clear();
     for(std::size_t i=0;i<s.fields.size();++i){
         bool show=i<spec.size();ShowWindow(s.fields[i],show?SW_SHOW:SW_HIDE);ShowWindow(s.labels[i],show?SW_SHOW:SW_HIDE);
@@ -340,7 +345,7 @@ void end_account(HWND window,State& s){
 void refresh_program_targets(State& s){
     if(s.busy||!s.program||!s.session.current(s.now())||!s.bench_active()||!ProgramWorkspace::selection_command(command(s)))return;
     const auto selected=command(s);
-    const std::string read=AttendanceWorkspace::selection_command(selected)?"attendance-shifts":IdentityWorkspace::selection_command(selected)?"hr-identity-roster":HrWorkspace::selection_command(selected)?"hr-roster":ShiftWorkspace::selection_command(selected)?"shifts":WorkboardWorkspace::selection_command(selected)?"logistics:dashboard":selected.starts_with("panel-")?"program-admin":"vendor-admin";
+    const std::string read=DepartmentWorkspace::selection_command(selected)?"hr-department-roster":AttendanceWorkspace::selection_command(selected)?"attendance-shifts":IdentityWorkspace::selection_command(selected)?"hr-identity-roster":HrWorkspace::selection_command(selected)?"hr-roster":ShiftWorkspace::selection_command(selected)?"shifts":WorkboardWorkspace::selection_command(selected)?"logistics:dashboard":selected.starts_with("panel-")?"program-admin":"vendor-admin";
     try{
         s.busy=true;enable_controls(s,false);result(s,"Refreshing exact eligible targets from owning Staff…");
         s.pending=std::async(std::launch::async,[&s,read]()->std::string{
@@ -409,7 +414,7 @@ void run(State& s){
                 }
                 fields=s.program->prepare(action,std::move(values),s.now());
                 auto message=widen(s.program->review(action,fields,s.now()));
-                if(cmd!="hr-attendance-roster"&&MessageBoxW(GetAncestor(s.output,GA_ROOT),message.c_str(),L"Review synthetic operation",MB_YESNO|MB_ICONQUESTION)!=IDYES)return;
+                if(cmd!="hr-attendance-roster"&&cmd!="hr-department-preview"&&MessageBoxW(GetAncestor(s.output,GA_ROOT),message.c_str(),L"Review synthetic operation",MB_YESNO|MB_ICONQUESTION)!=IDYES)return;
                 if(!s.bench_active()||!s.program->fresh(cmd,s.now()))throw std::runtime_error("Reviewed snapshot expired");
             }
             s.receipt_allowed=cmd=="hr-invite-issue";s.busy=true;enable_controls(s,false);result(s,"Waiting for owning Staff provider…");
@@ -418,7 +423,7 @@ void run(State& s){
                     const auto& selected=actions()[idx];auto clock=[&s]{return s.now();};
                     if(reading)return s.program->load(selected.command,s.staff,clock);
                     auto out=s.program->execute(s.ui,selected,fields,{s.staff,s.reg},clock);
-                    return selected.command=="hr-attendance-roster"?out:out+"\r\nRefresh the owning view before another operation.";
+                    return (selected.command=="hr-attendance-roster"||selected.command=="hr-department-preview")?out:out+"\r\nRefresh the owning view before another operation.";
                 }catch(...){s.program->clear();return "Owning Staff provider denied, expired or unavailable. No success inferred. Refresh the current owning state before retrying.";}
             });
         }catch(...){s.busy=false;enable_controls(s,true);result(s,"Current authorized selection unavailable. Refresh the owning projection and review again.");}
@@ -550,6 +555,14 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         case 230:case 231:case 232:case 233:case 234:case 235:
             if(HIWORD(wp)==CBN_SELCHANGE){
                 program_revision(*s);
+                if(LOWORD(wp)==230&&command(*s)=="hr-department-preview"){
+                    auto box=s->program_picks[1];auto& options=s->program_options[1];options.clear();SendMessageW(box,CB_RESETCONTENT,0,0);
+                    try{options=s->program->choices(command(*s),1,s->now(),selected_program_value(*s,0));}catch(...){}
+                    bool inserted=true;for(std::size_t index=0;index<options.size();++index){auto label=widen(options[index].label);if(SendMessageW(box,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()))!=static_cast<LRESULT>(index)){inserted=false;break;}}
+                    if(!inserted){SendMessageW(box,CB_RESETCONTENT,0,0);options.clear();}
+                    if(!options.empty())SendMessageW(box,CB_SETCURSEL,0,0);
+                    EnableWindow(box,!options.empty());EnableWindow(s->run,!options.empty());
+                }
                 if(LOWORD(wp)==231&&command(*s)=="hr-attendance-transition"){
                     auto box=s->program_picks[3];auto& options=s->program_options[3];options.clear();SendMessageW(box,CB_RESETCONTENT,0,0);
                     try{options=s->program->choices(command(*s),3,s->now(),selected_program_value(*s,1));}catch(...){}
