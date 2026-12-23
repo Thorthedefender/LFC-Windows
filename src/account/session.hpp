@@ -11,13 +11,15 @@ class Wire {
 public:
     virtual ~Wire()=default;
     virtual std::string request(bool get,std::string_view path,std::string_view body,std::string_view bearer)=0;
+    virtual std::string trust_fingerprint()const{return {};}
 };
 using Clock=std::function<std::int64_t()>;
 struct Profile {
     api::Scope scope;
-    std::string actor,device,badge_key;
+    std::string actor,device,badge_key,trust_fingerprint;
     std::set<std::string> lanes;
     std::int64_t expires=0,fixture_epoch=0;
+    bool paired_available()const noexcept{return lanes.contains("windows-offline")&&!device.empty()&&badge_key.size()==64&&trust_fingerprint.size()==64;}
 };
 inline constexpr std::string_view bound_proof="gateway-account-bound";
 class Session final {

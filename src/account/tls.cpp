@@ -47,7 +47,7 @@ std::size_t append(char* bytes,std::size_t size,std::size_t count,void* output){
 }
 }
 PinnedWire::PinnedWire(std::string origin,std::span<const unsigned char> certificate,std::string_view fingerprint,const bench::ProfileCrypto& crypto,bool loopback_test):
-    origin_(approved_origin(std::move(origin),loopback_test)),ca_(pem(certificate,fingerprint,crypto)),spki_(pin(certificate,crypto)){}
+    origin_(approved_origin(std::move(origin),loopback_test)),ca_(pem(certificate,fingerprint,crypto)),spki_(pin(certificate,crypto)),fingerprint_(fingerprint){}
 std::string PinnedWire::request(bool get,std::string_view path,std::string_view body,std::string_view bearer){
     if(!path.starts_with(root)||path.size()>1024||path.find_first_not_of("/abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")!=std::string_view::npos)deny();
     auto route=path.substr(root.size());

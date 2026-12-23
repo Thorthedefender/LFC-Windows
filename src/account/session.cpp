@@ -55,7 +55,8 @@ void Session::exchange(std::string_view code){
     if(p.size()!=10||p.at("schema_version").as<std::int64_t>()!=1||p.at("client").as<std::string>()!="windows-staff"
        ||p.at("expires_at").as<std::int64_t>()!=profile_.expires)deny();
     profile_.scope={p.at("org").as<std::string>(),p.at("event").as<std::string>()};
-    profile_.device=optional_text(p,"device");profile_.badge_key=optional_text(p,"badge_key");
+    profile_.device=optional_text(p,"device");profile_.badge_key=optional_text(p,"badge_key");profile_.trust_fingerprint=wire_->trust_fingerprint();
+    if(!profile_.trust_fingerprint.empty()&&!hex(profile_.trust_fingerprint,64))deny();
     if(!uuid(profile_.scope.org)||!uuid(profile_.scope.event)||(!profile_.device.empty()&&!uuid(profile_.device))
        ||(!profile_.badge_key.empty()&&!hex(profile_.badge_key,64)))deny();
     for(const auto& item:p.at("lanes").as<api::Array>()){
@@ -97,7 +98,7 @@ std::string Session::provider(std::string_view role,bool get,std::string_view pa
     if(!bench::permitted(scope,role,get,path,staff,registration)||(get?!body.empty():body.empty()||body.size()>32768))deny();
     const auto command=path.substr(path.rfind('/')+1);
     const bool paired=role=="offline"||(role=="console"&&(command=="desk"||command=="finance"||command=="vendor-verify"));
-    if(paired!=!registration.empty())deny();
+    if(paired!=!registration.empty()||(paired&&!profile_.paired_available()))deny();
     std::unique_lock request_guard(request_mutex_);
     Wipe current;
     {std::lock_guard guard(mutex_);if(!active_locked())deny();current.text=token_;}

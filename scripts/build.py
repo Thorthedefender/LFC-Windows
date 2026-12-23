@@ -23,7 +23,7 @@ def compile_build(candidate,out,mode,compiler=None,test_update=None,curl=None):
     verify_bench_sources(ROOT,curl if mode=="windows" else None)
     if mode=="windows" and curl is None:raise ValueError("Exact verified static Schannel curl directory required")
     out=out.absolute();out.mkdir(parents=True,exist_ok=True)
-    target=out/("lfc-windows-0.1.0-dev.23.exe" if mode=="windows" else "lfc-windows-portable-0.1.0-dev.23")
+    target=out/("lfc-windows-0.1.0-dev.24.exe" if mode=="windows" else "lfc-windows-portable-0.1.0-dev.24")
     if target.exists():raise ValueError("Use empty output directory")
     with tempfile.TemporaryDirectory(prefix="lfc-windows-build-") as temp:
         work=Path(temp);header=work/"foundation/presentation.hpp";header.parent.mkdir()
