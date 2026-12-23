@@ -5,6 +5,7 @@
 
 namespace lfc::api {
 enum class InputKind {text,integer,boolean,secret};
+struct TargetChoice {std::string value,label;};
 struct InputField {std::string name;InputKind kind;};
 struct WorkspaceAction {
     std::string label,command,permission;
