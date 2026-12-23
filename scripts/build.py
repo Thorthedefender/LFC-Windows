@@ -23,7 +23,7 @@ def compile_build(candidate,out,mode,compiler=None,test_update=None,curl=None):
     verify_bench_sources(ROOT,curl if mode=="windows" else None)
     if mode=="windows" and curl is None:raise ValueError("Exact verified static Schannel curl directory required")
     out=out.absolute();out.mkdir(parents=True,exist_ok=True)
-    target=out/("lfc-windows-0.1.0-dev.30.exe" if mode=="windows" else "lfc-windows-portable-0.1.0-dev.30")
+    target=out/("lfc-windows-0.1.0-dev.31.exe" if mode=="windows" else "lfc-windows-portable-0.1.0-dev.31")
     if target.exists():raise ValueError("Use empty output directory")
     with tempfile.TemporaryDirectory(prefix="lfc-windows-build-") as temp:
         work=Path(temp);header=work/"foundation/presentation.hpp";header.parent.mkdir()
@@ -59,7 +59,7 @@ def compile_build(candidate,out,mode,compiler=None,test_update=None,curl=None):
             else:
                 command=[compiler,"-std=c++20","-Wall","-Wextra","-Werror","-O2","-DCURL_STATICLIB","-DUNICODE","-D_UNICODE","-D_WIN32_WINNT=0x0A00","-DWINVER=0x0A00","-ffile-prefix-map="+str(ROOT)+"=.","-ffile-prefix-map="+str(work)+"=.","-I",str(work),"-I",str(ROOT/"src/update"),"-I",str(ROOT/"src/bench"),"-I",str(curl.absolute()/"include"),*sources,str(curl.absolute()/"libcurl.a"),"-o",str(target),
                          "-static","-luser32","-lwinhttp","-ladvapi32","-lcomdlg32","-lgdi32","-lcrypt32","-lbcrypt","-lole32","-lshell32","-luuid","-lsecur32","-lws2_32","-liphlpapi","-Wl,--no-insert-timestamp"]
-        subprocess.run(command,check=True,cwd=work,timeout=120)
+        subprocess.run(command,check=True,cwd=work,timeout=300 if mode=="windows" else 120)
     if mode=="windows" and target.read_bytes()[:2]!=b"MZ":raise ValueError("Not a Windows executable")
     digest=hashlib.sha256(target.read_bytes()).hexdigest()
     print(digest,target)

@@ -55,5 +55,6 @@ public:
     std::string post(std::string_view path,std::string_view body,std::string_view proof,std::string_view registration={})override;
 };
 bool proof_format(std::string_view)noexcept;
+bool pairing_format(std::string_view)noexcept;
 void erase(std::string&)noexcept;
 }

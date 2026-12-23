@@ -1,6 +1,6 @@
 # LFC-Windows
 
-Louisiana Furry Convention, LLC **staff-only** native Windows workspace. Development 0.1.0-dev.30 (local HR review candidate): actual x64 Windows EXE cross-build, LFC-owned typed provider clients and native controls, isolated fixture sign-in, scoped operations and encrypted offline device state. No attendee mode, live credentials, production deployment or official signature. The connected Windows x64 development target requires OS Schannel TLS 1.3; physical Windows 11 acceptance remains provisional.
+Louisiana Furry Convention, LLC **staff-only** native Windows workspace. Development 0.1.0-dev.31 (Round 3 manual pairing candidate): actual x64 Windows EXE cross-build, LFC-owned typed provider clients and native controls, isolated fixture sign-in, scoped operations and encrypted offline device state. No attendee mode, live credentials, production deployment or official signature. The connected Windows x64 development target requires OS Schannel TLS 1.3; physical Windows 11 acceptance remains provisional.
 
 ## Build and validate
 
@@ -87,3 +87,5 @@ Staff native workspace also includes a role-filtered category chooser (All opera
 **029 — named primary department affiliation, dev.29:** choose named current scoped personnel and current/target department (including explicit Clear primary department (unassigned)), read a provider-bound full before/after/revision review, then separately confirm the exact current selection within 30 seconds. This does not grant access, change roles or modify shift assignment. Exact Staff31 console 1.5 direct synthetic TLS and current Foundation61/Staff31/Reg26/Website28 paired one-origin gateway, including native C++ reviewed assignment/clear and unchanged Android23 pairing, passed. Physical Windows acceptance remains pending. [029 evidence](docs/transactions/029-PRIMARY_DEPARTMENT_AFFILIATION.md).
 
 **030 — reviewed ordinary staff roles:** exact named role choices, independent approval and commit on Staff32 console 1.6, transient review/expiry; no owner or Registration authority. [Evidence](docs/transactions/030-REVIEWED_STAFF_ROLE_WORKSPACE.md).
+
+**Round 3 031 — manual pairing compatibility:** masked native staff code field accepts the explicit nine-digit Windows-prefix short challenge or long legacy code; access bearer validation is unchanged. Exact Foundation63 source reference and Staff32/Reg27 owning artifacts verified actual C++ TLS short and long exchanges, scope, replay and logout. Immutable sequence8 remains F62; coordinated repin and physical acceptance remain separate. [Evidence](docs/transactions/031-MANUAL_PAIRING.md).
