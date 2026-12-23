@@ -1,6 +1,6 @@
 """Verify exact Foundation header consumption and portable diagnostic binary."""
 from pathlib import Path
-import json,shutil,subprocess,sys,tempfile
+import json,re,shutil,subprocess,sys,tempfile
 from zipfile import ZipFile
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -14,8 +14,14 @@ def run(candidate):
         a,h1=compile_build(candidate,root/"a","portable")
         b,h2=compile_build(candidate,root/"b","portable")
         assert h1==h2 and a.read_bytes()==b.read_bytes()
+        # Keep diagnostic version and deterministic package filename in lockstep
+        # with the actual declared source version, not a stale prior transaction.
+        match=re.search(r'\bversion\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+)"', (ROOT/"src/config.hpp").read_text())
+        assert match, "Declared native version unavailable"
+        expected=match.group(1)
+        assert a.name=="lfc-windows-portable-"+expected
         info=json.loads(subprocess.check_output([str(a),"test"],text=True,timeout=5))
-        assert info=={"service":"LFC-Windows","version":"0.1.0-dev.19","foundation_version":"0.1.0-dev.18","profile":"test",
+        assert info=={"service":"LFC-Windows","version":expected,"foundation_version":"0.1.0-dev.18","profile":"test",
                      "audience":"staff-only","authenticated":False,"network":"disabled"}
         assert subprocess.run([str(a),"production"],capture_output=True,timeout=5).returncode==2
         header=root/"foundation/presentation.hpp";header.parent.mkdir()
