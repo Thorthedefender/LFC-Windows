@@ -1,24 +1,24 @@
 {
   "provider": "LFC-Foundation",
-  "provider_commit": "7aef3c440a075eebf877ccd4e822ae2c68af59c6",
-  "provider_version": "0.1.0-dev.57",
+  "provider_commit": "45be7f6accbfbfdf6e13158c3f9a01918196ce2d",
+  "provider_version": "0.1.0-dev.58",
   "reg": {
-    "artifact_sha256": "b9f550c910661dfed65d72489882972cdffeeccd830b8712bfdbb640996bd4d9",
-    "source_commit": "c10fc028ab64010de7910f9a64e8d9ab12c4aecf",
-    "version": "0.1.0-dev.22"
+    "artifact_sha256": "c63a93960dfb8f1c5f69df8cd389aceec75e698d36b044884989db8d7a827f6a",
+    "source_commit": "e29b4951329a593b875084fcb94aa620dfc015ca",
+    "version": "0.1.0-dev.23"
   },
-  "runtime_sha256": "4a1023dc48754bf9e0eae781f11377010e91026a105ef0dfb03c13b8332da195",
+  "runtime_sha256": "e2ea2a14f063ab899fc287a0f8490dcd3b6b5f754e37f35a2a3954ec935c97eb",
   "schema_version": 1,
   "source_sha256": {
     "src/lfc_foundation/connector/accounts.py": "dec33b7f752094873ab26f07c8b553538adb7eec21c59dbef40c0ff67909f5b5",
     "src/lfc_foundation/connector/provider_dispatch.py": "bfee09dc91bf7500f7e44a98f492597d8d9a664a15ede04023ff7e1b720fb9e2",
     "src/lfc_foundation/connector/server.py": "a3bf3da6152d955b05932e9fdd208baf117ba75a12e24813641eac389165633e",
-    "src/lfc_foundation/ecosystem/lan_routes.py": "b676b12d923a939743df43ee15a1707461fa42b1dc036548a46d8f15f1077a99"
+    "src/lfc_foundation/ecosystem/lan_routes.py": "ca4190c675a7dd842b58408905df7e8b41ded86b440e41f003b38e060b32f3ea"
   },
   "staff": {
-    "artifact_sha256": "e7fb043f1feaeec524b6c1993f45b590166bfe7d8986e443ad6d501448623383",
-    "source_commit": "9cd1cfd2b22e898931cee48dea4cb1cdece83aba",
-    "version": "0.1.0-dev.25"
+    "artifact_sha256": "28c4d3b120ef3908e59e8b5fb6d90781506d7b0c20e55d83aef930279bc3bef7",
+    "source_commit": "56618d54895c28c6d6df63771d1c6053d34a0dd0",
+    "version": "0.1.0-dev.26"
   },
   "status": "development-only"
 }
