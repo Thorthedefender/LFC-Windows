@@ -57,7 +57,7 @@ int main(){
     denied([&]{c.post(base+"/console/session-info","{}",account::bound_proof,"reg-leak");});
     denied([&]{c.post("/staff/v1/orgs/"+event+"/events/"+org+"/console/session-info","{}",account::bound_proof);});
     assert(w->provider_calls==2);
-    for(auto command:{"hr-roster","hr-personnel-label","hr-shift-review","hr-identity-roster","hr-invite-request","hr-invite-approve","hr-invite-issue","hr-offboard","hr-attendance-roster","hr-attendance-transition","hr-department-roster","hr-department-preview","hr-department-confirm"})c.post(base+"/console/"+command,"{}",account::bound_proof);
+    for(auto command:{"hr-roster","hr-personnel-label","hr-shift-review","hr-identity-roster","hr-invite-request","hr-invite-approve","hr-invite-issue","hr-offboard","hr-attendance-roster","hr-attendance-transition","hr-department-roster","hr-department-preview","hr-department-confirm","hr-role-roster","hr-role-preview","hr-role-request","hr-role-review","hr-role-approve","hr-role-commit"})c.post(base+"/console/"+command,"{}",account::bound_proof);
     denied([&]{c.get(base+"/console/hr-roster",account::bound_proof);});
     denied([&]{c.post(base+"/console/hr-roster-other","{}",account::bound_proof);});
     denied([&]{c.post(base+"/console/hr-roster","{}",account::bound_proof,account::bound_proof);});
@@ -65,7 +65,10 @@ int main(){
     denied([&]{c.get(base+"/console/hr-department-roster",account::bound_proof);});
     denied([&]{c.post(base+"/console/hr-department-confirm","{}",account::bound_proof,account::bound_proof);});
     denied([&]{c.post(base+"/console/hr-department-confirm-other","{}",account::bound_proof);});
-    assert(w->provider_calls==15);
+    denied([&]{c.get(base+"/console/hr-role-roster",account::bound_proof);});
+    denied([&]{c.post(base+"/console/hr-role-commit","{}",account::bound_proof,account::bound_proof);});
+    denied([&]{c.post(base+"/console/hr-role-commit-other","{}",account::bound_proof);});
+    assert(w->provider_calls==21);
     tick+=1000;wall++;assert(s->fixture_clock()==start+1);
     tick--;assert(!s->active());tick+=1000;assert(!s->active());
     denied([&]{c.post(base+"/console/session-info","{}",account::bound_proof);});

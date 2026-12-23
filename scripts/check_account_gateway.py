@@ -25,7 +25,7 @@ def main(foundation,staff,reg,compiler,website=None,candidate=None,android_jar=N
         subprocess.run([str(unit)],check=True,timeout=10)
         flags=shlex.split(subprocess.check_output(["pkg-config","--cflags","--libs","libcurl","openssl"],text=True))
         probe=work/"account-gateway-probe"
-        subprocess.run([*args,*source(["tests/account_gateway_probe.cpp",*common,"src/account/tls.cpp","src/api/session.cpp","src/api/transport_common.cpp","src/bench/bench_profile.cpp","src/api/console.cpp","src/api/desk.cpp","src/api/finance.cpp","src/api/department_workspace.cpp","src/api/workspace_actions.cpp","src/offline/gateway.cpp"]),*flags,"-o",str(probe)],check=True,timeout=90)
+        subprocess.run([*args,*source(["tests/account_gateway_probe.cpp",*common,"src/account/tls.cpp","src/api/session.cpp","src/api/transport_common.cpp","src/bench/bench_profile.cpp","src/api/console.cpp","src/api/desk.cpp","src/api/finance.cpp","src/api/department_workspace.cpp","src/api/role_workspace.cpp","src/api/workspace_actions.cpp","src/offline/gateway.cpp"]),*flags,"-o",str(probe)],check=True,timeout=90)
         subprocess.run([sys.executable,str(foundation/"scripts/check_account_provider_dispatch.py"),str(staff),str(reg),"--windows-probe",str(probe)],check=True,timeout=90)
         if (website is None)!=(candidate is None):raise ValueError("Both current Website and Foundation candidate required.")
         if website is not None:
@@ -33,10 +33,10 @@ def main(foundation,staff,reg,compiler,website=None,candidate=None,android_jar=N
                 raise ValueError("Current Website/Foundation account artifact mismatch")
             from zipfile import ZipFile
             with ZipFile(staff) as archive:
-                if archive.read("staff_system/console/console-v1.json")!=(ROOT/"config/staff-department-console-v1.json").read_bytes():raise ValueError("Current Windows console contract mismatch")
+                if archive.read("staff_system/console/console-v1.json")!=(ROOT/"config/staff-role-console-v1.json").read_bytes():raise ValueError("Current Windows console contract mismatch")
             if (android_jar is None)!=(android_probe is None):raise ValueError("Both Android JAR and paired probe required together.")
             android=[] if android_jar is None else ["--android-jar",str(android_jar),"--android-paired-probe",str(android_probe)]
-            subprocess.run([sys.executable,str(foundation/"scripts/account_bench.py"),"--cohort","round2-department","--foundation",str(candidate),"--staff",str(staff),
+            subprocess.run([sys.executable,str(foundation/"scripts/account_bench.py"),"--cohort","round2-role","--foundation",str(candidate),"--staff",str(staff),
                 "--reg",str(reg),"--website",str(website),"--self-test","--windows-paired-probe",str(probe),*android],check=True,timeout=130)
 
 if __name__=="__main__":

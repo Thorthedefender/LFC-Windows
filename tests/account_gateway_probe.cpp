@@ -3,6 +3,7 @@
 #include "../src/api/session.hpp"
 #include "../src/api/finance.hpp"
 #include "../src/api/department_workspace.hpp"
+#include "../src/api/role_workspace.hpp"
 #include <algorithm>
 #include "../src/offline/gateway.hpp"
 #include <openssl/evp.h>
@@ -86,7 +87,8 @@ int main(int argc,char** argv){
                 std::cout<<"Actual paired Windows HR revision-checked owning label and stale denial passed.\n";
             }
             // Only the newly pinned console1.5 paired cohort has department capability.
-            if(api::parse_json(contract).as<api::Object>().at("version").as<std::string>()=="1.5.0"){
+            auto console_version=api::parse_json(contract).as<api::Object>().at("version").as<std::string>();
+            if(console_version=="1.5.0"||console_version=="1.6.0"){
                 auto clock=[&]{return session->fixture_clock();};
                 api::DepartmentWorkspace departments(typed,context);
                 api::WorkspaceActions workspace(typed,logistics,p.scope);
@@ -121,6 +123,25 @@ int main(int argc,char** argv){
                 departments.load(account::bound_proof,clock);mutate("unassigned");
                 auto cleared=row(member);require(std::holds_alternative<std::nullptr_t>(cleared.at("department").value)&&cleared.at("revision").as<std::int64_t>()==old_revision+2);
                 std::cout<<"Actual paired Windows named primary department reviewed assignment/clear and stale review denial passed.\n";
+            }
+            if(console_version=="1.6.0"){
+                auto clock=[&]{return session->fixture_clock();};
+                api::RoleWorkspace roles(typed,context);
+                api::WorkspaceActions workspace(typed,logistics,p.scope);
+                auto act=[](std::string_view cmd)->const api::WorkspaceAction&{for(auto& a:api::actions())if(a.command==cmd)return a;throw std::runtime_error("Missing role action");};
+                roles.load(account::bound_proof,clock);
+                auto people=roles.choices("hr-role-preview",0,clock());
+                auto selected=std::find_if(people.begin(),people.end(),[](const auto& v){return v.label.find("Synthetic volunteer Rowan native-reviewed")!=std::string::npos;});
+                require(selected!=people.end());auto member=selected->value;
+                auto preview=roles.prepare(act("hr-role-preview"),{member,"registration-desk"},clock());
+                auto witness=roles.execute(workspace,act("hr-role-preview"),preview,{account::bound_proof,{}},clock);
+                require(witness.find("registration-desk")!=std::string::npos);
+                auto request=roles.prepare(act("hr-role-request"),{member,"registration-desk","ignored"},clock());
+                auto forged=request;forged["review"]=api::Json{std::string(64,'0')};denied([&]{roles.review(act("hr-role-request"),forged,clock());});
+                require(roles.execute(workspace,act("hr-role-request"),request,{account::bound_proof,{}},clock).find("pending")!=std::string::npos);
+                roles.load(account::bound_proof,clock);
+                require(roles.choices("hr-role-review",0,clock()).empty());
+                std::cout<<"Actual paired Windows named role preview/request, forged review and self-approval absence passed.\n";
             }
             api::RegistrationDesk desk(typed,p.scope);
             auto lookup=desk.lookup(get("attendee_ref"),get("lookup_operation"),proofs);

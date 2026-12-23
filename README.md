@@ -1,10 +1,10 @@
 # LFC-Windows
 
-Louisiana Furry Convention, LLC **staff-only** native Windows workspace. Development 0.1.0-dev.29 (local HR review candidate): actual x64 Windows EXE cross-build, LFC-owned typed provider clients and native controls, isolated fixture sign-in, scoped operations and encrypted offline device state. No attendee mode, live credentials, production deployment or official signature. The connected Windows x64 development target requires OS Schannel TLS 1.3; physical Windows 11 acceptance remains provisional.
+Louisiana Furry Convention, LLC **staff-only** native Windows workspace. Development 0.1.0-dev.30 (local HR review candidate): actual x64 Windows EXE cross-build, LFC-owned typed provider clients and native controls, isolated fixture sign-in, scoped operations and encrypted offline device state. No attendee mode, live credentials, production deployment or official signature. The connected Windows x64 development target requires OS Schannel TLS 1.3; physical Windows 11 acceptance remains provisional.
 
 ## Build and validate
 
-Use exact signed Foundation dev.18 presentation/build candidate; the separate current account gateway integration uses exact Foundation61, Staff31, Reg26 and Website28. Presentation packages and proof are pinned in `config/foundation-pin.json`. Windows native build uses verified LLVM-MinGW 20261117 (LLVM 23.1.6, archive digest in `config/windows-cross-toolchain.json`) and the exact Foundation34 static Schannel libcurl build; C++20. Portable tests use g++, libcurl, OpenSSL test-only encryption and ZBar test-only independent QR decode.
+Use exact signed Foundation dev.18 presentation/build candidate; the separate current account gateway integration uses exact Foundation62, Staff32, Reg27 and Website29. Presentation packages and proof are pinned in `config/foundation-pin.json`. Windows native build uses verified LLVM-MinGW 20261117 (LLVM 23.1.6, archive digest in `config/windows-cross-toolchain.json`) and the exact Foundation34 static Schannel libcurl build; C++20. Portable tests use g++, libcurl, OpenSSL test-only encryption and ZBar test-only independent QR decode.
 
 ```sh
 python scripts/build.py --candidate /path/to/foundation-candidate --output-dir dist/portable --mode portable
@@ -13,8 +13,8 @@ python scripts/build.py --candidate /path/to/foundation-candidate --output-dir d
 python tests/native_build.py /path/to/foundation-candidate /path/to/bin/x86_64-w64-mingw32-clang++ /path/to/verified-static-curl
 python tests/console_api.py /path/to/foundation-candidate /path/to/pinned-staff-dev22.pyz /path/to/pinned-reg-dev16.pyz
 python tests/current_cohort_console.py /path/to/foundation-candidate /path/to/pinned-staff-dev22.pyz /path/to/pinned-reg-dev20.pyz
-# Current F61 account gateway (historical regression commands above retain original pins)
-python scripts/check_account_gateway.py --foundation /path/to/foundation-source --staff /path/to/staff-dev31.pyz --reg /path/to/reg-dev26.pyz --website /path/to/website-dev28.pyz --foundation-candidate /path/to/foundation-dev61
+# Current F62 account gateway (historical regression commands above retain original pins)
+python scripts/check_account_gateway.py --foundation /path/to/foundation-source --staff /path/to/staff-dev32.pyz --reg /path/to/reg-dev27.pyz --website /path/to/website-dev29.pyz --foundation-candidate /path/to/foundation-dev62
 python tests/offline_api.py /path/to/foundation-candidate /path/to/pinned-staff-dev18.pyz /path/to/pinned-reg-dev16.pyz
 ```
 
@@ -85,3 +85,5 @@ Staff native workspace also includes a role-filtered category chooser (All opera
 **028 — exact current ordinary-staff cohort:** Foundation60/Staff29/Reg25/Website26 account test cohort independently pinned. Existing staff-only console 1.4 HR attendance and historic presentation/update/bench pins unchanged; no Master wake commands or new staff authorization. [028 evidence](docs/transactions/028-FOUNDATION60_COMMON_RUNTIME.md).
 
 **029 — named primary department affiliation, dev.29:** choose named current scoped personnel and current/target department (including explicit Clear primary department (unassigned)), read a provider-bound full before/after/revision review, then separately confirm the exact current selection within 30 seconds. This does not grant access, change roles or modify shift assignment. Exact Staff31 console 1.5 direct synthetic TLS and current Foundation61/Staff31/Reg26/Website28 paired one-origin gateway, including native C++ reviewed assignment/clear and unchanged Android23 pairing, passed. Physical Windows acceptance remains pending. [029 evidence](docs/transactions/029-PRIMARY_DEPARTMENT_AFFILIATION.md).
+
+**030 — reviewed ordinary staff roles:** exact named role choices, independent approval and commit on Staff32 console 1.6, transient review/expiry; no owner or Registration authority. [Evidence](docs/transactions/030-REVIEWED_STAFF_ROLE_WORKSPACE.md).
