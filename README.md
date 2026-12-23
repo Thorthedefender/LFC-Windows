@@ -1,6 +1,6 @@
 # LFC-Windows
 
-Louisiana Furry Convention, LLC **staff-only** native Windows workspace. Development 0.1.0-dev.21: actual x64 Windows EXE cross-build, LFC-owned typed provider clients and native controls, isolated fixture sign-in, scoped operations and encrypted offline device state. No attendee mode, live credentials, production deployment or official signature. The connected Windows x64 development target requires OS Schannel TLS 1.3; physical Windows 11 acceptance remains provisional.
+Louisiana Furry Convention, LLC **staff-only** native Windows workspace. Development 0.1.0-dev.22: actual x64 Windows EXE cross-build, LFC-owned typed provider clients and native controls, isolated fixture sign-in, scoped operations and encrypted offline device state. No attendee mode, live credentials, production deployment or official signature. The connected Windows x64 development target requires OS Schannel TLS 1.3; physical Windows 11 acceptance remains provisional.
 
 ## Build and validate
 
@@ -62,3 +62,5 @@ Actual portable TLS tests and deterministic cross-builds cover owning service sc
 **021 — typed native shift workspaces, dev.21:** current scoped shift name/window/capacity, selected staff request, authorized manager selects active scoped membership instead of opaque pasted target IDs. Exact review, 30-second owning projection, fresh re-read and provider capacity/overlap. Limited/expired/malformed or unavailable directory disables target choices. Existing known request review remains reference-based. [021 evidence](docs/transactions/021-TYPED_SHIFTS.md).
 
 Staff native workspace also includes a role-filtered category chooser (All operations, Registration desk, Shifts, Workboard and inventory, Program and rooms, Vendor applications, Personnel and event, Finance and privacy, Safety, Offline device as applicable). Existing command permissions and separate Reg proof gating are unchanged; category change clears transient target selection.
+
+**022 — reviewed native internal notice publication, dev.22:** a manager refreshes current owning workboard, fills a new stable notice ID and enters bounded title/text, reviews exact content, confirms one synthetic internal publication. A current exact matching ID/content is treated as already published, conflicting ID denied; unknown result requires refreshing and retaining same ID/content, not a duplicate. Existing selected withdrawal and role-category navigation unchanged. [022 evidence](docs/transactions/022-NATIVE_NOTICE_PUBLICATION.md).

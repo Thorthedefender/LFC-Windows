@@ -10,6 +10,6 @@ struct Config {
             throw std::invalid_argument("Development configuration only");
     }
 };
-inline constexpr std::string_view version="0.1.0-dev.21";
+inline constexpr std::string_view version="0.1.0-dev.22";
 inline constexpr std::string_view foundation_version="0.1.0-dev.18";
 }
