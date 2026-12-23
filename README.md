@@ -4,7 +4,7 @@ Louisiana Furry Convention, LLC **staff-only** native Windows workspace. Develop
 
 ## Build and validate
 
-Use exact signed Foundation dev.18 presentation/build candidate; the separate current account gateway integration uses exact Foundation62, Staff32, Reg27 and Website29. Presentation packages and proof are pinned in `config/foundation-pin.json`. Windows native build uses verified LLVM-MinGW 20261117 (LLVM 23.1.6, archive digest in `config/windows-cross-toolchain.json`) and the exact Foundation34 static Schannel libcurl build; C++20. Portable tests use g++, libcurl, OpenSSL test-only encryption and ZBar test-only independent QR decode.
+Use exact signed Foundation dev.18 presentation/build candidate; the separate current account gateway integration uses exact Foundation65, Staff36, Reg30 and Website33. The current signed reviewed gateway smoke requires an independent exact manifest and TEST public key digest (see transaction 032). Presentation packages and proof are pinned in `config/foundation-pin.json`. Windows native build uses verified LLVM-MinGW 20261117 (LLVM 23.1.6, archive digest in `config/windows-cross-toolchain.json`) and the exact Foundation34 static Schannel libcurl build; C++20. Portable tests use g++, libcurl, OpenSSL test-only encryption and ZBar test-only independent QR decode.
 
 ```sh
 python scripts/build.py --candidate /path/to/foundation-candidate --output-dir dist/portable --mode portable
@@ -91,3 +91,5 @@ Staff native workspace also includes a role-filtered category chooser (All opera
 **Round 3 031 — manual pairing compatibility:** masked native staff code field accepts the explicit nine-digit Windows-prefix short challenge or long legacy code; access bearer validation is unchanged. Exact Foundation63 source reference and Staff32/Reg27 owning artifacts verified actual C++ TLS short and long exchanges, scope, replay and logout. Immutable sequence8 remains F62; coordinated repin and physical acceptance remain separate. [Evidence](docs/transactions/031-MANUAL_PAIRING.md).
 
 **031.01 — exact Round 3 account pins:** [Evidence](docs/transactions/031.01-ROUND3_EXACT_PAIRING_PINS.md). Foundation65/Staff33/Reg28/Website30 actual paired short-code and reviewed HR tests passed; rebuilt Windows31 EXE unchanged. Physical acceptance pending.
+
+**032 — exact Staff36/Reg30/Website33 signed gateway:** [Evidence](docs/transactions/032-STAFF36_CONNECTED_PROVIDER_PINS.md). Existing Windows31 x64 and portable hashes unchanged; actual paired current cohort verified, separate native password/MFA UI remains pending.
