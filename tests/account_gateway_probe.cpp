@@ -66,6 +66,22 @@ int main(int argc,char** argv){
             const auto& p=session->profile();require(p.paired_available()&&p.device==get("paired_device")&&p.trust_fingerprint==fingerprint);
             api::DeskProof proofs{account::bound_proof,account::bound_proof};
             api::ConsoleClient typed(console,file(get("console_contract")));
+            if(o.contains("round2_hr")&&o.at("round2_hr").as<bool>()){
+                auto roster=typed.invoke(p.scope,"hr-roster",{},account::bound_proof).as<api::Object>();
+                require(roster.at("pending").as<api::Array>().empty());
+                bool found=false;
+                for(const auto& value:roster.at("personnel").as<api::Array>()){
+                    const auto& member=value.as<api::Object>();
+                    if(member.at("display_name").as<std::string>()!="Synthetic volunteer Rowan reviewed")continue;
+                    const api::Object change{{"membership_id",member.at("membership_id")},{"revision",member.at("revision")},
+                        {"display_name",api::Json{std::string("Synthetic volunteer Rowan native-reviewed")}}};
+                    require(typed.invoke(p.scope,"hr-personnel-label",change,account::bound_proof).as<api::Object>().at("state").as<std::string>()=="updated");
+                    denied([&]{typed.invoke(p.scope,"hr-personnel-label",change,account::bound_proof);});
+                    found=true;
+                }
+                require(found);
+                std::cout<<"Actual paired Windows HR revision-checked owning label and stale denial passed.\n";
+            }
             api::RegistrationDesk desk(typed,p.scope);
             auto lookup=desk.lookup(get("attendee_ref"),get("lookup_operation"),proofs);
             require(lookup.delivery=="responded"&&lookup.result&&lookup.result->id==get("attendee_ref")&&lookup.result->badges.size()==2);
