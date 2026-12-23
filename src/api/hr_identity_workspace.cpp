@@ -68,7 +68,7 @@ std::vector<TargetChoice> IdentityWorkspace::choices(std::string_view c,std::siz
     if(c=="hr-invite-request"){if(flag(roster_,"can_request"))for(auto& j:rows(roster_,"roles")){auto role=j.as<std::string>();out.push_back({role,role});}return out;}
     bool invite=c!="hr-offboard";
     for(auto& j:rows(roster_,invite?"pending":"offboard")){auto& r=j.as<Object>();if(eligible(r,c)&&( !invite||expiry(r)>now))out.push_back({str(r,invite?"request_id":"membership_id"),target_label(r,invite)});}
-    std::map<std::string,std::size_t> labels;for(auto& row:out)++labels[row.label];for(auto& row:out)if(labels[row.label]>1)row.label+=" / ref "+row.value.substr(0,8);
+    std::map<std::string,std::size_t> labels;for(auto& row:out)++labels[row.label];for(auto& row:out)if(labels[row.label]>1)row.label+=" / ref "+row.value;
     return out;
 }
 std::string IdentityWorkspace::revision(std::string_view c,std::string_view target,std::int64_t now)const{
@@ -102,7 +102,9 @@ std::string IdentityWorkspace::review(const WorkspaceAction& a,const Object& f,s
     }
     auto target=id(str(f,a.command=="hr-offboard"?"membership_id":"request_id"));
     if(str(f,"review")!=revision(a.command,target,now))deny();
-    return a.label+"\r\n"+target_label(selected(a.command,target),a.command!="hr-offboard")+"\r\nConfirm this exact synthetic operation?";
+    auto offered=choices(a.command,0,now);auto entry=std::find_if(offered.begin(),offered.end(),[&](const auto& choice){return choice.value==target;});
+    if(entry==offered.end())deny();
+    return a.label+"\r\n"+entry->label+"\r\nConfirm this exact synthetic operation?";
 }
 std::string IdentityWorkspace::execute(WorkspaceActions& ui,const WorkspaceAction& a,const Object& f,DeskProof proof,const std::function<std::int64_t()>& clock){
     review(a,f,clock());clear();auto response=ui.invoke(a,f,proof);auto& rows=std::get<Object>(response.value);

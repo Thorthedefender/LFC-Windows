@@ -1,3 +1,5 @@
 # 026 — Named HR identity workflow
 
 Staff-only Windows dev.26 selects named personnel and eligible role targets from the exact Staff26 console 1.3 contract. Five reviewed Windows account routes use Foundation58. Invite request binds label, target, role and expiry; a fresh exact review and different eligible reviewer are required for issuance, then one-time activation receipt is shown briefly and cleared on timeout, navigation or inactive session. Named offboard uses current provider review and refuses stale/cross-scope action. C++ actual trusted TLS invitation/approval/issuance/offboard and expiry/actor/receipt checks passed. Physical EXE acceptance, real workforce data, payroll and production are not authorized.
+
+Independent review repair: duplicate display name/role choices (including personnel label and volunteer review) retain a collision-free provider reference in both the dropdown and confirmation. Actual two-person duplicate-name TLS regression distinguishes their reviewed targets.

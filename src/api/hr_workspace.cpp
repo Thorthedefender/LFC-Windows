@@ -54,7 +54,7 @@ std::vector<TargetChoice> HrWorkspace::choices(std::string_view cmd,std::int64_t
     std::vector<TargetChoice> out;if(!selection_command(cmd)||!fresh(now)||roster_.at("limited").as<bool>())return out;
     bool pending=cmd=="hr-shift-review";for(auto& j:rows(roster_,pending?"pending":"personnel")){auto& r=j.as<Object>();if(pending||str(r,"state")=="active")out.push_back({str(r,pending?"request_id":"membership_id"),pending?request(r):member(r)});}
     std::map<std::string,std::size_t> counts;for(auto& row:out)++counts[row.label];
-    for(auto& row:out)if(counts[row.label]>1)row.label+=" / ref "+row.value.substr(0,8);
+    for(auto& row:out)if(counts[row.label]>1)row.label+=" / ref "+row.value;
     return out;
 }
 std::string HrWorkspace::revision(std::string_view cmd,std::string_view target,std::int64_t now)const{
@@ -74,8 +74,10 @@ Object HrWorkspace::prepare(const WorkspaceAction& a,std::vector<std::string> va
 std::string HrWorkspace::review(const WorkspaceAction& a,const Object& f,std::int64_t now)const{
     std::vector<std::string> values;for(auto& field:a.fields){const auto& v=f.at(field.name);values.push_back(field.kind==InputKind::text?v.as<std::string>():encode_json(v));}
     if(encode_json(Json{prepare(a,values,now)})!=encode_json(Json{f}))throw std::runtime_error("Exact HR review required");
-    const auto& row=selected(a.command,values[0]);bool pending=a.command=="hr-shift-review";
-    return a.label+"\r\n"+(pending?request(row):member(row))+"\r\n"+(pending?(values[2]=="true"?"Approve":"Reject"):"New display label: "+values[2])+"\r\nConfirm this exact synthetic operation?";
+    auto offered=choices(a.command,now);auto entry=std::find_if(offered.begin(),offered.end(),[&](const auto& choice){return choice.value==values[0];});
+    if(entry==offered.end())throw std::runtime_error("Refresh exact HR target");
+    bool pending=a.command=="hr-shift-review";
+    return a.label+"\r\n"+entry->label+"\r\n"+(pending?(values[2]=="true"?"Approve":"Reject"):"New display label: "+values[2])+"\r\nConfirm this exact synthetic operation?";
 }
 std::string HrWorkspace::execute(WorkspaceActions& ui,const WorkspaceAction& a,const Object& f,DeskProof proof,const std::function<std::int64_t()>& clock){
     review(a,f,clock());clear();auto response=ui.invoke(a,f,proof).as<Object>();exact(response,{"state"});

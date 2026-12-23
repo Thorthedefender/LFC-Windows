@@ -44,9 +44,16 @@ def run(candidate,staff):
             request=inv.request(tokens[0],scope,subject,"volunteer",1800);assert inv.approve(tokens[1],scope,request)=="approved"
             gift=inv.issue(tokens[0],scope,request);volunteer=issuer.issue(subject,"staff.shift.read").access
             assert inv.accept(gift.secret,volunteer)=="accepted"
+            # Two distinct active volunteers can legitimately share a display name.
+            other_subject=new_id();other_request=inv.request(tokens[0],scope,other_subject,"volunteer",1800,display_name="Synthetic Diana")
+            assert inv.approve(tokens[1],scope,other_request)=="approved"
+            other_gift=inv.issue(tokens[0],scope,other_request)
+            other_volunteer=issuer.issue(other_subject,"staff.shift.read").access
+            assert inv.accept(other_gift.secret,other_volunteer)=="accepted"
             shift=new_id();shifts=Shifts(authority)
             assert shifts.create(tokens[0],scope,shift,dept,"Synthetic shift","2027-01-01T01:00:00.000Z","2027-01-01T02:00:00.000Z",2)=="created"
             assert shifts.apply(volunteer,scope,shift)["state"]=="pending"
+            assert shifts.apply(other_volunteer,scope,shift)["state"]=="pending"
         files=[]
         for i,token in enumerate(tokens):
             p=root/f"proof-{i}";p.touch(mode=0o600);p.write_text(token);files.append(p)
