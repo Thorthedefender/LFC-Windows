@@ -11,7 +11,8 @@ python scripts/build.py --candidate /path/to/foundation-candidate --output-dir d
 python tests/smoke.py /path/to/foundation-candidate
 python scripts/build.py --candidate /path/to/foundation-candidate --output-dir dist/windows --mode windows --compiler /path/to/bin/x86_64-w64-mingw32-clang++ --curl /path/to/verified-static-curl
 python tests/native_build.py /path/to/foundation-candidate /path/to/bin/x86_64-w64-mingw32-clang++ /path/to/verified-static-curl
-python tests/console_api.py /path/to/foundation-candidate /path/to/pinned-staff-dev18.pyz /path/to/pinned-reg-dev16.pyz
+python tests/console_api.py /path/to/foundation-candidate /path/to/pinned-staff-dev22.pyz /path/to/pinned-reg-dev16.pyz
+python tests/current_cohort_console.py /path/to/foundation-candidate /path/to/pinned-staff-dev22.pyz /path/to/pinned-reg-dev20.pyz
 python tests/offline_api.py /path/to/foundation-candidate /path/to/pinned-staff-dev18.pyz /path/to/pinned-reg-dev16.pyz
 ```
 
