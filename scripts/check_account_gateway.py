@@ -29,12 +29,14 @@ def main(foundation,staff,reg,compiler,website=None,candidate=None,android_jar=N
         subprocess.run([sys.executable,str(foundation/"scripts/check_account_provider_dispatch.py"),str(staff),str(reg),"--windows-probe",str(probe)],check=True,timeout=90)
         if (website is None)!=(candidate is None):raise ValueError("Both current Website and Foundation candidate required.")
         if website is not None:
+            if digest(website)!=PIN["website"]["artifact_sha256"] or digest(candidate/("lfc-foundation-"+PIN["provider_version"]+".pyz"))!=PIN["runtime_sha256"]:
+                raise ValueError("Current Website/Foundation account artifact mismatch")
             from zipfile import ZipFile
             with ZipFile(staff) as archive:
                 if archive.read("staff_system/console/console-v1.json")!=(ROOT/"config/staff-hr-console-v1.json").read_bytes():raise ValueError("Current Windows console contract mismatch")
             if (android_jar is None)!=(android_probe is None):raise ValueError("Both Android JAR and paired probe required together.")
             android=[] if android_jar is None else ["--android-jar",str(android_jar),"--android-paired-probe",str(android_probe)]
-            subprocess.run([sys.executable,str(foundation/"scripts/account_bench.py"),"--cohort","round2-attendance","--foundation",str(candidate),"--staff",str(staff),
+            subprocess.run([sys.executable,str(foundation/"scripts/account_bench.py"),"--cohort","round2-wake","--foundation",str(candidate),"--staff",str(staff),
                 "--reg",str(reg),"--website",str(website),"--self-test","--windows-paired-probe",str(probe),*android],check=True,timeout=130)
 
 if __name__=="__main__":
