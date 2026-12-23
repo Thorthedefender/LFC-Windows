@@ -14,6 +14,12 @@ const std::vector<WorkspaceAction>& actions(){
         {"Create shift","shift-create","staff.shift.manage",{t("shift_id"),t("department"),t("name"),t("starts"),t("ends"),i("capacity")},false},
         {"Assign shift","shift-assign","staff.shift.manage",{t("shift"),t("member")},false},
         {"Apply for shift","shift-apply","staff.shift.read",{t("shift")},false},
+        {"Reviewed staff role roster","hr-role-roster","staff.membership.grant",{},false},
+        {"Preview ordinary staff role","hr-role-preview","staff.membership.grant",{t("membership_id"),t("role")},false},
+        {"Request reviewed staff role change","hr-role-request","staff.membership.grant",{t("membership_id"),t("role"),t("review")},false},
+        {"Review pending or approved role request","hr-role-review","staff.membership.grant",{t("request_id")},false},
+        {"Approve reviewed staff role change","hr-role-approve","staff.membership.grant",{t("request_id"),t("review")},false},
+        {"Commit independently approved staff role change","hr-role-commit","staff.membership.grant",{t("request_id"),t("review")},false},
         {"Primary department affiliation roster","hr-department-roster","staff.shift.manage",{},false},
         {"Preview primary department","hr-department-preview","staff.shift.manage",{t("membership_id"),t("department_id")},false},
         {"Confirm primary department","hr-department-confirm","staff.shift.manage",{t("membership_id"),t("department_id"),t("review")},false},
@@ -81,7 +87,7 @@ std::string_view workspace_category(std::string_view command){
     if(command.starts_with("hr-")||command=="directory"||command=="event-publish"||command=="offboard"||command.starts_with("invite-"))return "Personnel and event";
     throw std::invalid_argument("Unregistered staff workspace command");
 }
-bool allowed(const WorkspaceAction& action,const Context& c){if(action.command.starts_with("hr-")&&!c.hints.contains("staff.membership.read"))return false;if(action.command.starts_with("hr-attendance-")&&!c.hints.contains("staff.shift.read"))return false;if(action.command=="hr-identity-roster")return c.hints.contains("staff.membership.grant")||c.hints.contains("staff.membership.revoke");return action.permission.empty()||c.hints.contains(action.permission);}
+bool allowed(const WorkspaceAction& action,const Context& c){if(action.command.starts_with("hr-")&&!c.hints.contains("staff.membership.read"))return false;if(action.command.starts_with("hr-role-")&&(!c.hints.contains("staff.membership.grant")||!c.hints.contains("staff.membership.revoke")))return false;if(action.command.starts_with("hr-attendance-")&&!c.hints.contains("staff.shift.read"))return false;if(action.command=="hr-identity-roster")return c.hints.contains("staff.membership.grant")||c.hints.contains("staff.membership.revoke");return action.permission.empty()||c.hints.contains(action.permission);}
 Object parse_fields(const WorkspaceAction& a,const std::vector<std::string>& values){
     if(values.size()!=a.fields.size())throw std::invalid_argument("Invalid fields");
     Object result;for(std::size_t idx=0;idx<values.size();++idx){
