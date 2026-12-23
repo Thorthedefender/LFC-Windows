@@ -42,6 +42,17 @@ public:
         return response;
     }
 };
+class DropNotice final:public lfc::api::Transport {
+    lfc::api::Transport& inner_;bool drop_=true;
+public:
+    explicit DropNotice(lfc::api::Transport& inner):inner_(inner){}
+    std::string get(std::string_view path,std::string_view staff)override{return inner_.get(path,staff);}
+    std::string post(std::string_view path,std::string_view body,std::string_view staff,std::string_view reg)override{
+        auto response=inner_.post(path,body,staff,reg);
+        if(drop_&&path.ends_with("/logistics/announcement-publish")){drop_=false;throw std::runtime_error("Test notice publication response lost");}
+        return response;
+    }
+};
 int main(int argc,char** argv){
     assert(argc==21);
     lfc::api::CurlTransport transport(argv[1],argv[4]);
@@ -311,8 +322,23 @@ int main(int argc,char** argv){
     assert(safety.transition(incident,2,"resolved",safety_proof)=="resolved");
     assert(safety.queue(10,safety_proof).empty());
     const std::string announcement="aabbccdd-1234-4321-a123-abcde1234902";
-    assert(ops.publish_notice(announcement,"Synthetic internal notice","No external delivery",staff)=="published");
-    assert(ops.dashboard(staff).announcements.at(0).title=="Synthetic internal notice");
+    auto publish_notice=action("logistics:announcement-publish");
+    DropNotice drop_notice(logistics);lfc::api::WorkboardWorkspace notice_workspace(client,drop_notice,context);
+    notice_workspace.load("logistics:dashboard",staff,tc);
+    bool notice_denied=false;
+    try{notice_workspace.prepare(publish_notice,{announcement," ","No external delivery"},task_now);}catch(const std::exception&){notice_denied=true;}assert(notice_denied);
+    auto no_manage=context;no_manage.hints.erase("staff.shift.manage");lfc::api::WorkboardWorkspace no_notice(client,logistics,no_manage);
+    no_notice.load("logistics:dashboard",staff,tc);notice_denied=false;
+    try{no_notice.prepare(publish_notice,{announcement,"Synthetic internal notice","No external delivery"},task_now);}catch(const std::exception&){notice_denied=true;}assert(notice_denied);
+    auto post_notice=notice_workspace.prepare(publish_notice,{announcement,"Synthetic internal notice","No external delivery"},task_now);
+    assert(notice_workspace.review(publish_notice,post_notice,task_now).find("No external delivery")!=std::string::npos);
+    notice_denied=false;try{notice_workspace.execute(publish_notice,post_notice,staff,tc);}catch(const std::exception&){notice_denied=true;}assert(notice_denied);
+    assert(!notice_workspace.fresh(publish_notice.command,task_now)&&ops.dashboard(staff).announcements.size()==1);
+    notice_workspace.load("logistics:dashboard",staff,tc);
+    auto same_notice=notice_workspace.prepare(publish_notice,{announcement,"Synthetic internal notice","No external delivery"},task_now);
+    notice_denied=false;try{notice_workspace.prepare(publish_notice,{announcement,"Conflicting title","No external delivery"},task_now);}catch(const std::exception&){notice_denied=true;}assert(notice_denied);
+    assert(notice_workspace.execute(publish_notice,same_notice,staff,tc).find("already contains")!=std::string::npos);
+    assert(ops.dashboard(staff).announcements.size()==1&&ops.dashboard(staff).announcements.at(0).title=="Synthetic internal notice");
     workboard.load("logistics:dashboard",staff,tc);
     auto retract=action("logistics:announcement-retract");
     assert(workboard.choices(retract.command,0,task_now).at(0).value==announcement);

@@ -206,7 +206,7 @@ void configure_program_controls(State& s){
         if(ProgramWorkspace::revision_field(cmd,1)){SendMessageW(s.fields[1],EM_SETREADONLY,TRUE,0);program_revision(s);}
         SetWindowTextW(s.run,L"Review exact target");EnableWindow(s.run,!s.busy&&ready);
         if(!fresh)EnableWindow(s.newid,FALSE);
-        if(cmd!="panel-schedule")EnableWindow(s.newid,FALSE);
+        if(cmd!="panel-schedule"&&cmd!="logistics:announcement-publish")EnableWindow(s.newid,FALSE);
     }else if(reading){SetWindowTextW(s.run,L"Refresh owning view");EnableWindow(s.newid,FALSE);}
 }
 void initialize_desk(State& s){
@@ -250,7 +250,8 @@ void show_fields(State& s){
         else result(s,"Look up the exact attendee registration reference before selecting a badge.");
     }else if(cmd=="desk:lookup"&&s.desk&&s.desk->pending())result(s,s.desk->pending_reference());
     else if(ProgramWorkspace::selection_command(cmd)){
-        if(s.program&&s.program->fresh(cmd,s.now()))result(s,"Choose current owning targets from the populated lists. Review before submitting.");
+        if(s.program&&s.program->fresh(cmd,s.now())&&cmd=="logistics:announcement-publish")result(s,"Fill a blank stable notice ID, enter internal test title and text, then review exact publication. If uncertain keep the same ID and content before refreshing.");
+        else if(s.program&&s.program->fresh(cmd,s.now()))result(s,"Choose current owning targets from the populated lists. Review before submitting.");
         else result(s,"Refresh eligible targets to load the owning view. Selection expires after 30 seconds.");
     }
 }

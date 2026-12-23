@@ -4,8 +4,20 @@
 
 namespace lfc::api {
 namespace {
-constexpr std::string_view dashboard="logistics:dashboard",advance="logistics:task-advance",retract="logistics:announcement-retract";
+constexpr std::string_view dashboard="logistics:dashboard",advance="logistics:task-advance",publish="logistics:announcement-publish",retract="logistics:announcement-retract";
 std::string label(const Task& t){return t.title+" / "+t.state+" / revision "+std::to_string(t.revision);}
+bool valid_id(std::string_view s){
+    if(s.size()!=36||s[14]!='4'||std::string_view("89ab").find(s[19])==std::string_view::npos)return false;
+    for(std::size_t i=0;i<s.size();++i)if((i==8||i==13||i==18||i==23)?s[i]!='-':std::string_view("0123456789abcdef").find(s[i])==std::string_view::npos)return false;
+    return true;
+}
+bool valid_text(std::string_view s,std::size_t max,bool multiline){
+    if(s.empty()||s.size()>max||std::all_of(s.begin(),s.end(),[](unsigned char c){return c==' '||c=='\r'||c=='\n'||c=='\t';}))return false;
+    std::size_t codepoints=0;
+    for(unsigned char c:s){if((c<32&&!(multiline&&(c=='\n'||c=='\r'||c=='\t')))||c==127)return false;if((c&0xc0)!=0x80)++codepoints;}
+    if(codepoints>max/4)return false;
+    return true;
+}
 bool has(const std::vector<TargetChoice>& rows,std::string_view value){return std::any_of(rows.begin(),rows.end(),[&](auto& r){return r.value==value;});}
 std::string describe(const Dashboard& view){
     std::string out=view.truncated?"Limited owning operational view; mutations disabled.\r\n":"Current owning operational view.\r\n";
@@ -17,10 +29,10 @@ std::string describe(const Dashboard& view){
 }
 WorkboardWorkspace::WorkboardWorkspace(ConsoleClient& c,Transport& t,Context context):provider_(c,t,context.scope),context_(std::move(context)){}
 bool WorkboardWorkspace::read_command(std::string_view c){return c==dashboard;}
-bool WorkboardWorkspace::selection_command(std::string_view c){return c==advance||c==retract;}
+bool WorkboardWorkspace::selection_command(std::string_view c){return c==advance||c==retract||c==publish;}
 bool WorkboardWorkspace::pick_field(std::string_view c,std::size_t i){return (c==advance&&(i==0||i==2))||(c==retract&&i==0);}
 bool WorkboardWorkspace::fresh(std::string_view c,std::int64_t now)const{
-    return snapshot_.has_value()&&context_.active(now)&&now<until_&&context_.hints.contains("staff.shift.read")&&(c!=retract||context_.hints.contains("staff.shift.manage"));
+    return snapshot_.has_value()&&context_.active(now)&&now<until_&&context_.hints.contains("staff.shift.read")&&((c!=retract&&c!=publish)||context_.hints.contains("staff.shift.manage"));
 }
 void WorkboardWorkspace::clear()noexcept{snapshot_.reset();until_=0;}
 void WorkboardWorkspace::expire(std::int64_t now)noexcept{if(!fresh(dashboard,now))clear();}
@@ -64,6 +76,12 @@ Object WorkboardWorkspace::prepare(const WorkspaceAction& a,std::vector<std::str
     auto registered=std::find_if(actions().begin(),actions().end(),[&](auto& r){return r.command==a.command;});
     if(registered==actions().end()||registered->permission!=a.permission||registered->reg!=a.reg||registered->fields.size()!=a.fields.size())throw std::runtime_error("Unknown workboard action");
     for(std::size_t i=0;i<a.fields.size();++i)if(registered->fields[i].name!=a.fields[i].name||registered->fields[i].kind!=a.fields[i].kind)throw std::runtime_error("Unknown workboard field");
+    if(a.command==publish){
+        if(values.size()!=3||!valid_id(values[0])||!valid_text(values[1],400,false)||!valid_text(values[2],4000,true))throw std::runtime_error("Valid exact notice ID, title and body required");
+        auto existing=std::find_if(snapshot_->announcements.begin(),snapshot_->announcements.end(),[&](auto& r){return r.id==values[0];});
+        if(existing!=snapshot_->announcements.end()&&(existing->title!=values[1]||existing->body!=values[2]))throw std::runtime_error("Notice ID conflicts with current published record");
+        return parse_fields(a,values);
+    }
     if(!has(choices(a.command,0,now),values.at(0)))throw std::runtime_error("Unknown current target");
     if(a.command==advance){
         if(!has(choices(advance,2,now,values[0]),values.at(2)))throw std::runtime_error("Invalid current transition");
@@ -75,6 +93,7 @@ std::string WorkboardWorkspace::review(const WorkspaceAction& a,const Object& fi
     if(!fresh(a.command,now))throw std::runtime_error("Review expired");
     std::vector<std::string> values;for(auto& f:a.fields){const auto& x=fields.at(f.name);values.push_back(f.kind==InputKind::text?x.as<std::string>():encode_json(x));}
     if(encode_json(Json{prepare(a,values,now)})!=encode_json(Json{fields}))throw std::runtime_error("Exact review required");
+    if(a.command==publish)return "Review exact internal notice publication\r\n"+values[1]+" ["+values[0]+"]\r\n"+values[2]+"\r\nConfirm this synthetic internal notice? No external delivery.";
     if(a.command==advance){auto& t=task(values[0]);return "Review exact task transition\r\n"+label(t)+" ["+t.id+"]\r\nTarget: "+values[2]+"\r\nConfirm this synthetic operation?";}
     auto& n=notice(values[0]);return "Review exact notice withdrawal\r\n"+n.title+" ["+n.id+"]\r\n"+n.body+"\r\nConfirm withdrawal of this synthetic notice?";
 }
@@ -86,6 +105,18 @@ std::string WorkboardWorkspace::execute(const WorkspaceAction& a,const Object& f
         auto row=std::find_if(current.tasks.begin(),current.tasks.end(),[&](auto& t){return t.id==before.id;});
         if(current.truncated||row==current.tasks.end()||row->state!=before.state||row->revision!=before.revision||row->title!=before.title||clock()>=deadline||!context_.active(clock()))throw std::runtime_error("Current task changed");
         return "Owning Staff confirmed task "+provider_.advance_task(before.id,before.revision,target,proof)+".";
+    }
+    if(a.command==publish){
+        const auto id=fields.at("announcement").as<std::string>(),title=fields.at("title").as<std::string>(),body=fields.at("body").as<std::string>();
+        clear();auto current=provider_.dashboard(proof);
+        if(current.truncated||clock()>=deadline||!context_.active(clock()))throw std::runtime_error("Current notice review expired or limited");
+        auto row=std::find_if(current.announcements.begin(),current.announcements.end(),[&](auto& n){return n.id==id;});
+        if(row!=current.announcements.end()){
+            if(row->title!=title||row->body!=body)throw std::runtime_error("Current notice conflicts");
+            return "Owning current view already contains the exact published internal notice.";
+        }
+        if(provider_.publish_notice(id,title,body,proof)!="published")throw std::runtime_error("Invalid owning publication result");
+        return "Owning Staff confirmed internal notice publication.";
     }
     auto before=notice(fields.at("announcement").as<std::string>());clear();auto current=provider_.dashboard(proof);
     auto row=std::find_if(current.announcements.begin(),current.announcements.end(),[&](auto& n){return n.id==before.id;});
