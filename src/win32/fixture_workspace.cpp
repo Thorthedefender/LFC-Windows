@@ -60,6 +60,7 @@ HWND child(HWND parent,const wchar_t* kind,const wchar_t* text,DWORD style,unsig
     return CreateWindowExW(ex,kind,text,WS_CHILD|WS_VISIBLE|style,0,0,0,0,parent,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),GetModuleHandleW(nullptr),nullptr);
 }
 std::unique_ptr<api::Transport> transport(const FixtureConfig& cfg,std::string role,const std::string& origin){
+    if(cfg.account_session)return std::make_unique<account::Transport>(cfg.account_session,std::move(role));
     if(cfg.bench_session)return std::make_unique<BenchTransport>(cfg.bench_session,std::move(role));
     return std::make_unique<WinHttpTransport>(origin);
 }
@@ -93,9 +94,9 @@ struct State {
     std::future<std::string> pending;
     bool busy=false,close_pending=false,active=true,offline_only=false,update_read=false,signing_in=false;
     explicit State(Application& a,FixtureConfig f):app(a),cfg(std::move(f)),console_transport(transport(cfg,"console",cfg.console_origin)),logistics_transport(transport(cfg,"logistics",cfg.logistics_origin)),console(*console_transport,fixture_console_contract),ui(console,*logistics_transport,cfg.scope),session(*console_transport,app.workspace()){base_elapsed_ms=std::max<std::int64_t>(0,std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()-cfg.created_ms);}
-    bool bench_active()const{return !cfg.bench_session||cfg.bench_session->active(bench::wall_seconds(),bench::monotonic_millis());}
-    std::int64_t now()const{if(cfg.bench_session){try{return cfg.bench_session->fixture_clock(bench::wall_seconds(),bench::monotonic_millis());}catch(...){return 4102444800LL;}}return cfg.epoch+(base_elapsed_ms+std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count())/1000;}
-    ~State(){if(pending.valid())pending.wait();clear();}
+    bool bench_active()const{return cfg.account_session?cfg.account_session->active():!cfg.bench_session||cfg.bench_session->active(bench::wall_seconds(),bench::monotonic_millis());}
+    std::int64_t now()const{if(cfg.account_session){try{return cfg.account_session->fixture_clock();}catch(...){return 4102444800LL;}}if(cfg.bench_session){try{return cfg.bench_session->fixture_clock(bench::wall_seconds(),bench::monotonic_millis());}catch(...){return 4102444800LL;}}return cfg.epoch+(base_elapsed_ms+std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count())/1000;}
+    ~State(){if(pending.valid())pending.wait();clear();if(cfg.account_session)cfg.account_session->logout();}
     void clear_print(){if(print){wipe(print->credential);print.reset();}wipe(print_label);print_until=0;}
     void clear(){
         session.clear();wipe(staff);wipe(reg);clear_print();
@@ -263,7 +264,7 @@ void enable_controls(State& s,bool enabled);
 void sign_in(State& s){
     if(s.busy)return;
     s.clear();try{
-        s.staff=get(s.staff_edit);s.reg=get(s.reg_edit);SetWindowTextW(s.staff_edit,L"");SetWindowTextW(s.reg_edit,L"");
+        if(s.cfg.account_session){if(!s.cfg.account_session->active())throw std::runtime_error("Account expired");s.staff=account::bound_proof;}else{s.staff=get(s.staff_edit);s.reg=get(s.reg_edit);}SetWindowTextW(s.staff_edit,L"");SetWindowTextW(s.reg_edit,L"");
         s.busy=true;s.signing_in=true;enable_controls(s,false);result(s,"Verifying staff identity and event permissions…");
         s.pending=std::async(std::launch::async,[&s]{
             if(!s.session.refresh(s.cfg.scope,s.staff,s.now()))return std::string("Staff MFA/session denied. Check profile, provider and scope.");
@@ -316,7 +317,14 @@ void enable_controls(State& s,bool enabled){
     for(HWND control:{s.staff_edit,s.reg_edit,s.sign_in,s.sign_out,s.category,s.selector,s.run,s.newid,s.badge_name,s.print_button,s.offline_button,s.update_button,s.stage_button,s.badge_select,s.refresh_targets})EnableWindow(control,enabled);
     for(HWND control:s.fields)EnableWindow(control,enabled);
     for(HWND control:s.program_picks)EnableWindow(control,enabled);
+    if(s.cfg.account_session){for(HWND control:{s.staff_edit,s.reg_edit,s.sign_in,s.offline_button,s.update_button,s.stage_button})EnableWindow(control,FALSE);}
     if(enabled){EnableWindow(s.category,s.session.context()&&s.categories.size()>1);EnableWindow(s.run,selected(s).has_value());EnableWindow(s.newid,selected(s).has_value());configure_desk_controls(s);configure_program_controls(s);}
+}
+void end_account(HWND window,State& s){
+    s.clear();s.busy=true;s.close_pending=true;enable_controls(s,false);
+    result(s,"Signing out of the account and clearing protected access…");
+    try{s.pending=std::async(std::launch::async,[session=s.cfg.account_session]{return session->logout()?std::string("Signed out"):std::string("Local access cleared; server expiry remains bounded");});}
+    catch(...){s.cfg.account_session->logout();DestroyWindow(window);}
 }
 void refresh_program_targets(State& s){
     if(s.busy||!s.program||!s.session.current(s.now())||!s.bench_active()||!ProgramWorkspace::selection_command(command(s)))return;
@@ -332,7 +340,7 @@ void refresh_program_targets(State& s){
 }
 void run(State& s){
     if(s.busy)return;
-    if(!s.bench_active()){signout(s);result(s,"Signed test profile expired. Restart with a fresh profile.");return;}
+    if(!s.bench_active()){signout(s);result(s,"Test connection expired. Reconnect with a fresh account code or signed profile.");return;}
     if(!s.offline_only&&!s.session.current(s.now())){signout(s);return;}
     auto idx=selected(s);if(!idx)return;
     s.clear_print();EnableWindow(s.print_button,FALSE);
@@ -427,10 +435,15 @@ void layout(HWND w,State& s){
     auto move=[&](HWND h,int x,int yy,int ww,int hh){MoveWindow(h,x,yy,std::max(1,ww),hh,TRUE);};
     int lab=px(135),edit=px(26),gap=px(6);
     move(s.title,margin,y,width,px(28));y+=px(32);
-    move(s.staff_label,margin,y,lab,edit);move(s.staff_edit,margin+lab+gap,y,width-lab-gap,edit);y+=edit+gap;
-    move(s.reg_label,margin,y,lab,edit);move(s.reg_edit,margin+lab+gap,y,width-lab-gap,edit);y+=edit+gap;
-    move(s.sign_in,margin,y,px(120),px(30));move(s.sign_out,margin+px(126),y,px(120),px(30));move(s.offline_button,margin+px(252),y,px(200),px(30));y+=px(36);
-    move(s.update_button,margin,y,(width-gap)/2,px(30));move(s.stage_button,margin+(width-gap)/2+gap,y,(width-gap)/2,px(30));y+=px(36);
+    if(!s.cfg.account_session){
+        move(s.staff_label,margin,y,lab,edit);move(s.staff_edit,margin+lab+gap,y,width-lab-gap,edit);y+=edit+gap;
+        move(s.reg_label,margin,y,lab,edit);move(s.reg_edit,margin+lab+gap,y,width-lab-gap,edit);y+=edit+gap;
+    }
+    if(s.cfg.account_session){move(s.sign_out,margin,y,px(160),px(30));y+=px(36);}
+    else{
+        move(s.sign_in,margin,y,px(120),px(30));move(s.sign_out,margin+px(126),y,px(120),px(30));move(s.offline_button,margin+px(252),y,px(200),px(30));y+=px(36);
+        move(s.update_button,margin,y,(width-gap)/2,px(30));move(s.stage_button,margin+(width-gap)/2+gap,y,(width-gap)/2,px(30));y+=px(36);
+    }
     int category_width=std::max(px(175),width*36/100);move(s.category,margin,y,category_width,px(220));move(s.selector,margin+category_width+gap,y,width-category_width-gap,px(220));SendMessageW(s.selector,CB_SETDROPPEDWIDTH,static_cast<WPARAM>(width),0);y+=px(34);
     const bool two=width>=px(620);
     int cell=two?(width-gap)/2:width,small_label=two?px(105):lab;
@@ -452,7 +465,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
     switch(msg){
     case WM_NCCREATE:{auto* c=reinterpret_cast<CREATESTRUCTW*>(lp);SetWindowLongPtrW(w,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(c->lpCreateParams));return TRUE;}
     case WM_CREATE:if(!s)return -1;
-        s->title=child(w,L"STATIC",s->cfg.bench_session?L"LFC Staff · signed private test bench":L"LFC Staff · synthetic development fixture",SS_LEFT);
+        s->title=child(w,L"STATIC",s->cfg.account_session?L"LFC Staff · secure test account":s->cfg.bench_session?L"LFC Staff · signed private test bench":L"LFC Staff · synthetic development fixture",SS_LEFT);
         s->staff_label=child(w,L"STATIC",L"Staff fixture proof",SS_LEFT);s->reg_label=child(w,L"STATIC",L"Reg fixture proof",SS_LEFT);
         s->staff_edit=child(w,L"EDIT",L"",WS_TABSTOP|ES_PASSWORD|ES_AUTOHSCROLL,201,WS_EX_CLIENTEDGE);s->reg_edit=child(w,L"EDIT",L"",WS_TABSTOP|ES_PASSWORD|ES_AUTOHSCROLL,202,WS_EX_CLIENTEDGE);
         SendMessageW(s->staff_edit,EM_SETLIMITTEXT,4096,0);SendMessageW(s->reg_edit,EM_SETLIMITTEXT,4096,0);
@@ -471,7 +484,12 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         s->badge_label=child(w,L"STATIC",L"Badge print label",SS_LEFT);s->badge_name=child(w,L"EDIT",L"Synthetic attendee",WS_TABSTOP|ES_READONLY|ES_AUTOHSCROLL,222,WS_EX_CLIENTEDGE);SendMessageW(s->badge_name,EM_SETLIMITTEXT,100,0);
         s->print_button=child(w,L"BUTTON",L"Print reissued test badge",WS_TABSTOP,223);
         s->output=child(w,L"EDIT",L"Local test issuer only. No live access.",ES_MULTILINE|ES_READONLY|WS_VSCROLL|WS_TABSTOP,224,WS_EX_CLIENTEDGE);
-        list_categories(*s);list(*s);show_fields(*s);layout(w,*s);SetTimer(w,1,100,nullptr);return 0;
+        list_categories(*s);list(*s);show_fields(*s);layout(w,*s);SetTimer(w,1,100,nullptr);
+        if(s->cfg.account_session){
+            for(HWND control:{s->staff_label,s->reg_label,s->staff_edit,s->reg_edit,s->sign_in,s->offline_button,s->update_button,s->stage_button}){ShowWindow(control,SW_HIDE);EnableWindow(control,FALSE);}
+            PostMessageW(w,WM_COMMAND,203,0);
+        }
+        return 0;
     case WM_SIZE:if(s&&s->output)layout(w,*s);return 0;
     case WM_GETMINMAXINFO:{auto* info=reinterpret_cast<MINMAXINFO*>(lp);UINT dpi=GetDpiForWindow(w);if(!dpi)dpi=96;info->ptMinTrackSize.x=MulDiv(650,static_cast<int>(dpi),96);info->ptMinTrackSize.y=MulDiv(620,static_cast<int>(dpi),96);return 0;}
     case WM_DPICHANGED:{auto* suggested=reinterpret_cast<RECT*>(lp);SetWindowPos(w,nullptr,suggested->left,suggested->top,suggested->right-suggested->left,suggested->bottom-suggested->top,SWP_NOZORDER|SWP_NOACTIVATE);if(s)layout(w,*s);return 0;}
@@ -480,25 +498,26 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         if(s->busy&&s->pending.valid()&&s->pending.wait_for(std::chrono::seconds(0))==std::future_status::ready){
             auto status=s->pending.get();s->busy=false;
             if(s->close_pending){DestroyWindow(w);return 0;}
-            if(!s->bench_active()){s->signing_in=false;signout(*s);enable_controls(*s,false);result(*s,"Signed test profile expired. Restart with a fresh profile.");return 0;}
-            if(s->signing_in){s->signing_in=false;if(!s->session.current(s->now()))signout(*s);else{list_categories(*s);list(*s);show_fields(*s);}
+            if(!s->bench_active()){s->signing_in=false;signout(*s);enable_controls(*s,false);result(*s,"Test connection expired. Reconnect with a fresh account code or signed profile.");return 0;}
+            if(s->signing_in){s->signing_in=false;if(!s->session.current(s->now())){if(s->cfg.account_session){end_account(w,*s);return 0;}signout(*s);}else{list_categories(*s);list(*s);show_fields(*s);}
                 enable_controls(*s,true);if(s->active)result(*s,status);return 0;}
             if(s->update_read){s->update_read=false;if(s->session.context()&&!s->session.current(s->now()))signout(*s);enable_controls(*s,true);if(s->active)result(*s,status);return 0;}
             if(!s->offline_only&&!s->session.current(s->now()))signout(*s);
             else{if(!s->active){s->clear_print();if(s->desk)s->desk->clear_lookup();if(s->program)s->program->clear();}enable_controls(*s,true);if(s->active)result(*s,status);else result(*s,"Operation finished while inactive. Check current authority before continuing.");}
-        }else if(!s->busy&&!s->bench_active()){signout(*s);enable_controls(*s,false);result(*s,"Signed test profile expired. Restart with a fresh profile.");}
-        else if(!s->busy&&s->session.context()&&!s->session.current(s->now()))signout(*s);
+        }else if(!s->busy&&!s->bench_active()){signout(*s);enable_controls(*s,false);result(*s,"Test connection expired. Reconnect with a fresh account code or signed profile.");}
+        else if(!s->busy&&s->session.context()&&!s->session.current(s->now())){if(s->cfg.account_session){end_account(w,*s);return 0;}signout(*s);}
         else if(!s->busy&&s->program_visible&&s->program&&!s->program->fresh(command(*s),s->now())){s->program->expire(s->now());configure_program_controls(*s);result(*s,"Owning projection expired. Refresh before any further management operation.");}
         else if(!s->busy&&s->print&&s->now()>=s->print_until){s->clear_print();configure_desk_controls(*s);result(*s,"Print confirmation window ended. Attendee can refresh their own badge.");}
         }return 0;
-    case WM_CLOSE:if(s&&s->busy){s->close_pending=true;result(*s,"Closing after the owning provider operation returns.");return 0;}break;
+    case WM_CLOSE:if(s&&s->busy){s->close_pending=true;result(*s,"Closing after the owning provider operation returns.");return 0;}if(s&&s->cfg.account_session){end_account(w,*s);return 0;}break;
     case WM_COMMAND:if(!s||s->busy)break;try{
-        if(!s->bench_active()){signout(*s);enable_controls(*s,false);result(*s,"Signed test profile expired. Restart with a fresh profile.");return 0;}
+        if(!s->bench_active()){signout(*s);enable_controls(*s,false);result(*s,"Test connection expired. Reconnect with a fresh account code or signed profile.");return 0;}
         switch(LOWORD(wp)){
         case 203:sign_in(*s);return 0;
-        case 204:signout(*s);return 0;
-        case 206:signout(*s);s->offline_only=true;list_categories(*s);list(*s);show_fields(*s);result(*s,"Offline recovery only. Enter prior synthetic actor/device IDs and recover the DPAPI-protected cache. No new lease, data read, admission confirmation or reconciliation without fresh online authorization.");return 0;
+        case 204:if(s->cfg.account_session){end_account(w,*s);return 0;}signout(*s);return 0;
+        case 206:if(s->cfg.account_session)return 0;signout(*s);s->offline_only=true;list_categories(*s);list(*s);show_fields(*s);result(*s,"Offline recovery only. Enter prior synthetic actor/device IDs and recover the DPAPI-protected cache. No new lease, data read, admission confirmation or reconciliation without fresh online authorization.");return 0;
         case 207:case 208:{
+            if(s->cfg.account_session)return 0;
             bool stage=LOWORD(wp)==208;
             if(stage&&MessageBoxW(w,L"Verify and stage the signed staff TEST EXE only? No installation or execution.",L"Stage test package",MB_YESNO|MB_ICONQUESTION)!=IDYES)return 0;
             s->busy=true;s->update_read=true;enable_controls(*s,false);result(*s,stage?"Verifying and staging signed test EXE…":"Checking signed test offer…");try{s->pending=std::async(std::launch::async,[stage,session=s->cfg.bench_session]{
@@ -572,6 +591,13 @@ FixtureConfig from_bench(std::shared_ptr<bench::BenchTls> session){
     std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)> owned(local,CoTaskMemFree);
     auto cache=std::filesystem::path(local)/L"LFC"/L"StaffSyntheticTest"/widen(p.org)/widen(p.event)/widen(p.device);
     return {p.origin("console"),p.origin("logistics"),p.origin("offline"),{p.org,p.event},p.fixture_epoch,p.issued_epoch*1000,std::move(cache),std::move(session)};
+}
+FixtureConfig from_account(std::shared_ptr<account::Session> session){
+    if(!session||!session->active()||!session->profile().lanes.contains("windows-logistics"))throw std::invalid_argument("Verified staff account required");
+    const auto& p=session->profile();
+    // Paired desk/offline and signed update lanes remain gated until their
+    // account-linked integration is verified. No legacy credential fallback.
+    return {"account","account","",p.scope,p.fixture_epoch,bench::wall_seconds()*1000,{},nullptr,std::move(session)};
 }
 int run_fixture_workspace(Application& app,FixtureConfig config){
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
