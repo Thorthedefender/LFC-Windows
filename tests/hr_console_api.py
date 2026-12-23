@@ -1,4 +1,4 @@
-"""Actual Staff25 against exact Foundation57 and compiled native portable HR controller."""
+"""Actual Staff26 against exact Foundation58 and compiled native portable HR controller."""
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -13,7 +13,7 @@ def run(candidate,staff):
         contract=archive.read("staff_system/console/console-v1.json")
         assert sha256(contract).hexdigest()==pin["contract_sha256"] and contract==(ROOT/"config/staff-hr-console-v1.json").read_bytes()
         upstream=json.loads(archive.read("staff_system/foundation-pin.json"))
-    pyz=candidate/"lfc-foundation-0.1.0-dev.57.pyz"
+    pyz=candidate/"lfc-foundation-0.1.0-dev.58.pyz"
     assert sha256(pyz.read_bytes()).hexdigest()==next(a["sha256"] for a in upstream["artifacts"] if a["name"]==pyz.name)
     sys.path[:0]=[str(staff),str(pyz)]
     from lfc_foundation.config import Config
@@ -44,16 +44,23 @@ def run(candidate,staff):
             request=inv.request(tokens[0],scope,subject,"volunteer",1800);assert inv.approve(tokens[1],scope,request)=="approved"
             gift=inv.issue(tokens[0],scope,request);volunteer=issuer.issue(subject,"staff.shift.read").access
             assert inv.accept(gift.secret,volunteer)=="accepted"
+            # Two distinct active volunteers can legitimately share a display name.
+            other_subject=new_id();other_request=inv.request(tokens[0],scope,other_subject,"volunteer",1800,display_name="Synthetic Diana")
+            assert inv.approve(tokens[1],scope,other_request)=="approved"
+            other_gift=inv.issue(tokens[0],scope,other_request)
+            other_volunteer=issuer.issue(other_subject,"staff.shift.read").access
+            assert inv.accept(other_gift.secret,other_volunteer)=="accepted"
             shift=new_id();shifts=Shifts(authority)
             assert shifts.create(tokens[0],scope,shift,dept,"Synthetic shift","2027-01-01T01:00:00.000Z","2027-01-01T02:00:00.000Z",2)=="created"
             assert shifts.apply(volunteer,scope,shift)["state"]=="pending"
+            assert shifts.apply(other_volunteer,scope,shift)["state"]=="pending"
         files=[]
         for i,token in enumerate(tokens):
             p=root/f"proof-{i}";p.touch(mode=0o600);p.write_text(token);files.append(p)
         cert,key=root/"cert.pem",root/"key.pem"
         subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-sha256","-nodes","-keyout",str(key),"-out",str(cert),"-days","1","-subj","/CN=synthetic-hr","-addext","subjectAltName=IP:127.0.0.1","-addext","basicConstraints=critical,CA:TRUE"],check=True,capture_output=True,timeout=20)
         target=root/"native-hr"
-        sources=[ROOT/"src/api"/f for f in ("json.cpp","transport_common.cpp","curl_transport.cpp","session.cpp","console.cpp","operations.cpp","desk.cpp","desk_workspace.cpp","program.cpp","program_workspace.cpp","workboard_workspace.cpp","shift_workspace.cpp","hr_workspace.cpp","workspace_actions.cpp")]
+        sources=[ROOT/"src/api"/f for f in ("json.cpp","transport_common.cpp","curl_transport.cpp","session.cpp","console.cpp","operations.cpp","desk.cpp","desk_workspace.cpp","program.cpp","program_workspace.cpp","workboard_workspace.cpp","shift_workspace.cpp","hr_workspace.cpp","hr_identity_workspace.cpp","workspace_actions.cpp")]
         # Desk dependency used by the shared typed UI registry.
         sources.extend([ROOT/"src/offline/file_storage.cpp",ROOT/"src/offline/openssl_crypto.cpp"])
         subprocess.run(["g++","-std=c++20","-Wall","-Wextra","-Werror","-O0",str(ROOT/"tests/hr_console_test.cpp"),*map(str,sources),"-lcurl","-lcrypto","-o",str(target)],check=True,timeout=90)

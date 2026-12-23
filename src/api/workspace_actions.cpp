@@ -58,10 +58,11 @@ const std::vector<WorkspaceAction>& actions(){
         {"Read restricted incident","incident-read","staff.incident.read",{t("incident")},false},
         {"Transition safety incident","incident-transition","staff.incident.manage",{t("incident"),i("revision"),t("target")},false},
         {"Publish event","event-publish","staff.event.publish",{i("revision")},false},
-        {"Request staff invitation","invite-request","staff.membership.grant",{t("subject"),t("role"),i("expires")},false},
-        {"Approve staff invitation","invite-approve","staff.membership.grant",{t("request_id")},false},
-        {"Issue approved invitation","invite-issue","staff.membership.grant",{t("request_id")},false},
-        {"Offboard membership","offboard","staff.membership.revoke",{t("membership_id")},false}
+        {"HR identity administration","hr-identity-roster","",{},false},
+        {"Request named staff invitation","hr-invite-request","staff.membership.grant",{t("subject"),t("display_name"),t("role"),i("expires")},false},
+        {"Approve named invitation","hr-invite-approve","staff.membership.grant",{t("request_id"),t("review")},false},
+        {"Issue reviewed invitation","hr-invite-issue","staff.membership.grant",{t("request_id"),t("review")},false},
+        {"Review personnel offboarding","hr-offboard","staff.membership.revoke",{t("membership_id"),t("review")},false}
     };return registry;
 }
 std::string_view workspace_category(std::string_view command){
@@ -75,7 +76,7 @@ std::string_view workspace_category(std::string_view command){
     if(command.starts_with("hr-")||command=="directory"||command=="event-publish"||command=="offboard"||command.starts_with("invite-"))return "Personnel and event";
     throw std::invalid_argument("Unregistered staff workspace command");
 }
-bool allowed(const WorkspaceAction& action,const Context& c){if(action.command.starts_with("hr-")&&!c.hints.contains("staff.membership.read"))return false;return action.permission.empty()||c.hints.contains(action.permission);}
+bool allowed(const WorkspaceAction& action,const Context& c){if(action.command.starts_with("hr-")&&!c.hints.contains("staff.membership.read"))return false;if(action.command=="hr-identity-roster")return c.hints.contains("staff.membership.grant")||c.hints.contains("staff.membership.revoke");return action.permission.empty()||c.hints.contains(action.permission);}
 Object parse_fields(const WorkspaceAction& a,const std::vector<std::string>& values){
     if(values.size()!=a.fields.size())throw std::invalid_argument("Invalid fields");
     Object result;for(std::size_t idx=0;idx<values.size();++idx){

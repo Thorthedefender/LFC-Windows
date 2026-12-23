@@ -81,7 +81,8 @@ struct State {
     std::unique_ptr<ProgramWorkspace> program;
     std::array<HWND,6> program_picks{};
     std::array<std::vector<ProgramChoice>,6> program_options{};
-    bool program_visible=false;
+    bool program_visible=false,receipt_allowed=false;
+    std::int64_t receipt_until=0;
     std::optional<BadgePrintCredential> print;
     std::string print_label;
     std::int64_t print_until=0;
@@ -99,13 +100,13 @@ struct State {
     ~State(){if(pending.valid())pending.wait();clear();if(cfg.account_session)cfg.account_session->logout();}
     void clear_print(){if(print){wipe(print->credential);print.reset();}wipe(print_label);print_until=0;}
     void clear(){
-        session.clear();wipe(staff);wipe(reg);clear_print();
+        session.clear();wipe(staff);wipe(reg);clear_print();receipt_until=0;receipt_allowed=false;
         desk.reset();program.reset();program_visible=false;for(auto& options:program_options)options.clear();desk_journal.reset();desk_storage.reset();desk_crypto.reset();
         queue.reset();storage.reset();crypto.reset();gateway.reset();offline_transport.reset();device_id.clear();offline_only=false;
     }
 };
-void result(State& s,std::string_view text){SetWindowTextW(s.output,widen(text).c_str());}
-void clear_fields(State& s){for(HWND field:s.fields)if(field)SetWindowTextW(field,L"");SetWindowTextW(s.output,L"");}
+void result(State& s,std::string_view text){s.receipt_until=0;auto value=widen(text);SetWindowTextW(s.output,value.c_str());if(!value.empty())SecureZeroMemory(value.data(),value.size()*sizeof(wchar_t));}
+void clear_fields(State& s){s.receipt_until=0;s.receipt_allowed=false;for(HWND field:s.fields)if(field)SetWindowTextW(field,L"");SetWindowTextW(s.output,L"");}
 bool offline_ready(State& s){return s.session.context()&&!s.cfg.offline_origin.empty()&&!s.reg.empty()&&s.session.context()->hints.contains("reg.badge.checkin");}
 std::string active_category(State& s){
     auto row=SendMessageW(s.category,CB_GETCURSEL,0,0);if(row<0||static_cast<std::size_t>(row)>=s.categories.size())return {};
@@ -197,14 +198,14 @@ void configure_program_controls(State& s){
             if(cmd=="logistics:task-advance"&&i==2){try{options=s.program->choices(cmd,i,s.now(),selected_program_value(s,0));}catch(...){}}
             else options=s.program->choices(cmd,i,s.now());
         }
-        for(auto& option:options){auto label=widen(HrWorkspace::selection_command(cmd)?option.label:option.label+" ["+option.value+"]");SendMessageW(box,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));}
+        for(auto& option:options){auto label=widen((HrWorkspace::selection_command(cmd)||IdentityWorkspace::selection_command(cmd))?option.label:option.label+" ["+option.value+"]");SendMessageW(box,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));}
         if(!options.empty())SendMessageW(box,CB_SETCURSEL,0,0);
         else ready=false;
         EnableWindow(box,!s.busy&&!options.empty());
     }
     if(s.refresh_targets){ShowWindow(s.refresh_targets,selecting?SW_SHOW:SW_HIDE);EnableWindow(s.refresh_targets,selecting&&!s.busy&&s.program!=nullptr);}
     if(selecting){
-        if(ProgramWorkspace::revision_field(cmd,1)){SendMessageW(s.fields[1],EM_SETREADONLY,TRUE,0);program_revision(s);if(HrWorkspace::selection_command(cmd)){ShowWindow(s.fields[1],SW_HIDE);ShowWindow(s.labels[1],SW_HIDE);}}
+        if(ProgramWorkspace::revision_field(cmd,1)){SendMessageW(s.fields[1],EM_SETREADONLY,TRUE,0);program_revision(s);if(HrWorkspace::selection_command(cmd)||IdentityWorkspace::selection_command(cmd)){ShowWindow(s.fields[1],SW_HIDE);ShowWindow(s.labels[1],SW_HIDE);}}
         SetWindowTextW(s.run,L"Review exact target");EnableWindow(s.run,!s.busy&&ready);
         if(!fresh)EnableWindow(s.newid,FALSE);
         if(cmd!="panel-schedule"&&cmd!="logistics:announcement-publish")EnableWindow(s.newid,FALSE);
@@ -247,7 +248,7 @@ void show_fields(State& s){
     for(std::size_t i=0;i<s.fields.size();++i){
         bool show=i<spec.size();ShowWindow(s.fields[i],show?SW_SHOW:SW_HIDE);ShowWindow(s.labels[i],show?SW_SHOW:SW_HIDE);
         SendMessageW(s.fields[i],EM_SETREADONLY,FALSE,0);
-        if(show){SetWindowTextW(s.labels[i],widen(spec[i].name).c_str());SendMessageW(s.fields[i],EM_SETPASSWORDCHAR,spec[i].kind==InputKind::secret?L'●':0,0);
+        if(show){SetWindowTextW(s.labels[i],widen(cmd=="hr-invite-request"&&i==3?"Valid duration (minutes)":cmd=="hr-invite-request"&&i==0?"Exact issuer subject UUID":spec[i].name).c_str());SendMessageW(s.fields[i],EM_SETPASSWORDCHAR,spec[i].kind==InputKind::secret?L'●':0,0);
             if(!fixed_device(s).empty()&&spec[i].name=="device_id"){SetWindowTextW(s.fields[i],widen(fixed_device(s)).c_str());SendMessageW(s.fields[i],EM_SETREADONLY,TRUE,0);}}
     }
     EnableWindow(s.run,choice.has_value());EnableWindow(s.newid,choice.has_value());configure_desk_controls(s);configure_program_controls(s);
@@ -336,7 +337,7 @@ void end_account(HWND window,State& s){
 void refresh_program_targets(State& s){
     if(s.busy||!s.program||!s.session.current(s.now())||!s.bench_active()||!ProgramWorkspace::selection_command(command(s)))return;
     const auto selected=command(s);
-    const std::string read=HrWorkspace::selection_command(selected)?"hr-roster":ShiftWorkspace::selection_command(selected)?"shifts":WorkboardWorkspace::selection_command(selected)?"logistics:dashboard":selected.starts_with("panel-")?"program-admin":"vendor-admin";
+    const std::string read=IdentityWorkspace::selection_command(selected)?"hr-identity-roster":HrWorkspace::selection_command(selected)?"hr-roster":ShiftWorkspace::selection_command(selected)?"shifts":WorkboardWorkspace::selection_command(selected)?"logistics:dashboard":selected.starts_with("panel-")?"program-admin":"vendor-admin";
     try{
         s.busy=true;enable_controls(s,false);result(s,"Refreshing exact eligible targets from owning Staff…");
         s.pending=std::async(std::launch::async,[&s,read]()->std::string{
@@ -408,7 +409,7 @@ void run(State& s){
                 if(MessageBoxW(GetAncestor(s.output,GA_ROOT),message.c_str(),L"Review synthetic operation",MB_YESNO|MB_ICONQUESTION)!=IDYES)return;
                 if(!s.bench_active()||!s.program->fresh(cmd,s.now()))throw std::runtime_error("Reviewed snapshot expired");
             }
-            s.busy=true;enable_controls(s,false);result(s,"Waiting for owning Staff provider…");
+            s.receipt_allowed=cmd=="hr-invite-issue";s.busy=true;enable_controls(s,false);result(s,"Waiting for owning Staff provider…");
             s.pending=std::async(std::launch::async,[&s,idx=*idx,fields=std::move(fields),reading]()->std::string{
                 try{
                     const auto& selected=actions()[idx];auto clock=[&s]{return s.now();};
@@ -500,19 +501,21 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
     case WM_SIZE:if(s&&s->output)layout(w,*s);return 0;
     case WM_GETMINMAXINFO:{auto* info=reinterpret_cast<MINMAXINFO*>(lp);UINT dpi=GetDpiForWindow(w);if(!dpi)dpi=96;info->ptMinTrackSize.x=MulDiv(650,static_cast<int>(dpi),96);info->ptMinTrackSize.y=MulDiv(620,static_cast<int>(dpi),96);return 0;}
     case WM_DPICHANGED:{auto* suggested=reinterpret_cast<RECT*>(lp);SetWindowPos(w,nullptr,suggested->left,suggested->top,suggested->right-suggested->left,suggested->bottom-suggested->top,SWP_NOZORDER|SWP_NOACTIVATE);if(s)layout(w,*s);return 0;}
-    case WM_ACTIVATEAPP:if(s){s->active=wp!=0;if(!s->active&&s->output){SetWindowTextW(s->output,L"");if(!s->busy){s->clear_print();if(s->desk)s->desk->clear_lookup();if(s->program)s->program->clear();configure_desk_controls(*s);configure_program_controls(*s);}for(HWND edit:s->fields)if(edit&&SendMessageW(edit,EM_GETPASSWORDCHAR,0,0))SetWindowTextW(edit,L"");}}return 0;
+    case WM_ACTIVATEAPP:if(s){s->active=wp!=0;if(!s->active&&s->output){s->receipt_allowed=false;s->receipt_until=0;SetWindowTextW(s->output,L"");if(!s->busy){s->clear_print();if(s->desk)s->desk->clear_lookup();if(s->program)s->program->clear();configure_desk_controls(*s);configure_program_controls(*s);}for(HWND edit:s->fields)if(edit&&SendMessageW(edit,EM_GETPASSWORDCHAR,0,0))SetWindowTextW(edit,L"");}}return 0;
     case WM_TIMER:if(s){
         if(s->busy&&s->pending.valid()&&s->pending.wait_for(std::chrono::seconds(0))==std::future_status::ready){
-            auto status=s->pending.get();s->busy=false;
+            auto status=s->pending.get();struct StatusWipe{std::string& s;~StatusWipe(){wipe(s);}} status_wipe{status};s->busy=false;
+            bool receipt=status.starts_with("One-time invitation: ");bool receipt_allowed=s->receipt_allowed;s->receipt_allowed=false;
             if(s->close_pending){DestroyWindow(w);return 0;}
             if(!s->bench_active()){s->signing_in=false;signout(*s);enable_controls(*s,false);result(*s,"Test connection expired. Reconnect with a fresh account code or signed profile.");return 0;}
             if(s->signing_in){s->signing_in=false;if(!s->session.current(s->now())){if(s->cfg.account_session){end_account(w,*s);return 0;}signout(*s);}else{list_categories(*s);list(*s);show_fields(*s);}
                 enable_controls(*s,true);if(s->active)result(*s,status);return 0;}
             if(s->update_read){s->update_read=false;if(s->session.context()&&!s->session.current(s->now()))signout(*s);enable_controls(*s,true);if(s->active)result(*s,status);return 0;}
             if(!s->offline_only&&!s->session.current(s->now()))signout(*s);
-            else{if(!s->active){s->clear_print();if(s->desk)s->desk->clear_lookup();if(s->program)s->program->clear();}enable_controls(*s,true);if(s->active)result(*s,status);else result(*s,"Operation finished while inactive. Check current authority before continuing.");}
+            else{if(!s->active){s->clear_print();if(s->desk)s->desk->clear_lookup();if(s->program)s->program->clear();}enable_controls(*s,true);if(s->active&&(!receipt||receipt_allowed)){result(*s,status);if(receipt&&s->session.context())s->receipt_until=std::min(s->session.context()->expires,s->now()+30);}else result(*s,receipt?"Invitation issued; private receipt suppressed. Check current authority before any retry.":"Operation finished while inactive. Check current authority before continuing.");}
         }else if(!s->busy&&!s->bench_active()){signout(*s);enable_controls(*s,false);result(*s,"Test connection expired. Reconnect with a fresh account code or signed profile.");}
         else if(!s->busy&&s->session.context()&&!s->session.current(s->now())){if(s->cfg.account_session){end_account(w,*s);return 0;}signout(*s);}
+        else if(!s->busy&&s->receipt_until&&s->now()>=s->receipt_until){result(*s,"Private invitation receipt cleared. Refresh the owning view.");}
         else if(!s->busy&&s->program_visible&&s->program&&!s->program->fresh(command(*s),s->now())){s->program->expire(s->now());configure_program_controls(*s);result(*s,"Owning projection expired. Refresh before any further management operation.");}
         else if(!s->busy&&s->print&&s->now()>=s->print_until){s->clear_print();configure_desk_controls(*s);result(*s,"Print confirmation window ended. Attendee can refresh their own badge.");}
         }return 0;

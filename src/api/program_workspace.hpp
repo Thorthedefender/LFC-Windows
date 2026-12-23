@@ -4,6 +4,7 @@
 #include "workboard_workspace.hpp"
 #include "shift_workspace.hpp"
 #include "hr_workspace.hpp"
+#include "hr_identity_workspace.hpp"
 #include <optional>
 #include <functional>
 
@@ -15,6 +16,7 @@ class ProgramWorkspace final {
     ProgramVendor provider_;
     Context context_;
     HrWorkspace hr_;
+    IdentityWorkspace identity_;
     std::optional<WorkboardWorkspace> workboard_;
     std::optional<ShiftWorkspace> shifts_;
     std::optional<ProgramView> program_;
