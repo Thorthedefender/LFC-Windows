@@ -12,7 +12,7 @@ bool name(std::string_view s){if(s.empty()||s.size()>64)return false;for(char c:
 }
 ConsoleClient::ConsoleClient(Transport& transport,std::string_view manifest):transport_(transport){
     auto value=parse_json(manifest);const auto& root=value.as<Object>();
-    if(root.at("provider").as<std::string>()!="LFC-Staff-System"||(root.at("version").as<std::string>()!="1.1.0"&&root.at("version").as<std::string>()!="1.2.0"&&root.at("version").as<std::string>()!="1.3.0"&&root.at("version").as<std::string>()!="1.4.0")||root.at("profile").as<std::string>()!="test")
+    if(root.at("provider").as<std::string>()!="LFC-Staff-System"||(root.at("version").as<std::string>()!="1.1.0"&&root.at("version").as<std::string>()!="1.2.0"&&root.at("version").as<std::string>()!="1.3.0"&&root.at("version").as<std::string>()!="1.4.0"&&root.at("version").as<std::string>()!="1.5.0")||root.at("profile").as<std::string>()!="test")
         throw std::invalid_argument("Unsupported console contract");
     for(const auto& [cmd,fields]:root.at("commands").as<Object>()){
         if(!name(cmd))throw std::invalid_argument("Invalid command");
