@@ -170,7 +170,10 @@ void configure_program_controls(State& s){
         ShowWindow(box,pick?SW_SHOW:SW_HIDE);
         if(!pick)continue;
         ShowWindow(s.fields[i],SW_HIDE);
-        if(fresh)options=s.program->choices(cmd,i,s.now());
+        if(fresh){
+            if(cmd=="logistics:task-advance"&&i==2){try{options=s.program->choices(cmd,i,s.now(),selected_program_value(s,0));}catch(...){}}
+            else options=s.program->choices(cmd,i,s.now());
+        }
         for(auto& option:options){auto label=widen(option.label+" ["+option.value+"]");SendMessageW(box,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));}
         if(!options.empty())SendMessageW(box,CB_SETCURSEL,0,0);
         else ready=false;
@@ -194,7 +197,7 @@ void initialize_desk(State& s){
         }catch(...){s.desk_journal.reset();s.desk_storage.reset();s.desk_crypto.reset();}
     }
     s.desk=std::make_unique<DeskWorkspace>(s.console,*s.session.context(),s.desk_journal.get());
-    s.program=std::make_unique<ProgramWorkspace>(s.console,*s.session.context());
+    s.program=std::make_unique<ProgramWorkspace>(s.console,*s.session.context(),s.logistics_transport.get());
 }
 void show_fields(State& s){
     clear_fields(s);auto choice=selected(s);auto cmd=command(s);std::vector<InputField> spec;
@@ -295,7 +298,7 @@ void enable_controls(State& s,bool enabled){
 void refresh_program_targets(State& s){
     if(s.busy||!s.program||!s.session.current(s.now())||!s.bench_active()||!ProgramWorkspace::selection_command(command(s)))return;
     const auto selected=command(s);
-    const std::string read=selected.starts_with("panel-")?"program-admin":"vendor-admin";
+    const std::string read=WorkboardWorkspace::selection_command(selected)?"logistics:dashboard":selected.starts_with("panel-")?"program-admin":"vendor-admin";
     try{
         s.busy=true;enable_controls(s,false);result(s,"Refreshing exact eligible targets from owning Staff…");
         s.pending=std::async(std::launch::async,[&s,read]()->std::string{
@@ -486,7 +489,17 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         case 205:if(HIWORD(wp)==CBN_SELCHANGE)show_fields(*s);return 0;
         case 220:run(*s);return 0;
         case 226:refresh_program_targets(*s);return 0;
-        case 230:case 231:case 232:case 233:case 234:case 235:if(HIWORD(wp)==CBN_SELCHANGE)program_revision(*s);return 0;
+        case 230:case 231:case 232:case 233:case 234:case 235:
+            if(HIWORD(wp)==CBN_SELCHANGE){
+                program_revision(*s);
+                if(LOWORD(wp)==230&&command(*s)=="logistics:task-advance"){
+                    auto box=s->program_picks[2];auto& options=s->program_options[2];options.clear();SendMessageW(box,CB_RESETCONTENT,0,0);
+                    try{options=s->program->choices(command(*s),2,s->now(),selected_program_value(*s,0));}catch(...){}
+                    for(auto& option:options){auto label=widen(option.label+" ["+option.value+"]");SendMessageW(box,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));}
+                    if(!options.empty())SendMessageW(box,CB_SETCURSEL,0,0);
+                    EnableWindow(box,!options.empty());EnableWindow(s->run,!options.empty());
+                }
+            }return 0;
         case 221:{
             auto choice=selected(*s);
             if(!choice)return 0;

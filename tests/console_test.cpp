@@ -26,7 +26,7 @@ public:
 class ProjectionFixture final:public lfc::api::Transport {
 public:
     std::string body;
-    std::string get(std::string_view,std::string_view)override{throw std::runtime_error("No GET");}
+    std::string get(std::string_view,std::string_view)override{return body;}
     std::string post(std::string_view,std::string_view,std::string_view,std::string_view)override{return body;}
 };
 class DropReceipt final:public lfc::api::Transport {
@@ -71,10 +71,42 @@ int main(int argc,char** argv){
     assert(ops.shifts(staff).at(0).name=="Synthetic shift");
     std::string task="aabbccdd-1234-4321-a123-abcde1234591";
     assert(ops.create_task(task,argv[11],argv[12],"Synthetic task",staff)=="assigned");
-    assert(ops.advance_task(task,0,"in-progress",staff)=="in-progress");
-    assert(ops.dashboard(staff).tasks.at(0).revision==1);
-    bool conflict=false;try{ops.advance_task(task,0,"completed",staff);}catch(const std::exception&){conflict=true;}assert(conflict);
-    assert(ops.advance_task(task,1,"completed",staff)=="completed");
+    lfc::api::WorkboardWorkspace workboard(client,logistics,context);
+    auto task_action=*std::find_if(lfc::api::actions().begin(),lfc::api::actions().end(),[](auto& a){return a.command=="logistics:task-advance";});
+    std::int64_t task_now=1800000000;auto tc=[&]{return task_now;};
+    assert(workboard.load("logistics:dashboard",staff,tc).find("Synthetic task")!=std::string::npos);
+    assert(workboard.choices(task_action.command,0,task_now).at(0).value==task);
+    assert(workboard.choices(task_action.command,2,task_now,task).at(0).value=="in-progress");
+    bool conflict=false;try{workboard.prepare(task_action,{task,"0","completed"},task_now);}catch(const std::exception&){conflict=true;}assert(conflict);
+    auto first_task=workboard.prepare(task_action,{task,"999","in-progress"},task_now);
+    assert(first_task.at("expected").as<std::int64_t>()==0);
+    assert(workboard.review(task_action,first_task,task_now).find("Synthetic task")!=std::string::npos);
+    task_now+=30;conflict=false;try{workboard.execute(task_action,first_task,staff,tc);}catch(const std::exception&){conflict=true;}assert(conflict);
+    task_now=1800000000;workboard.load("logistics:dashboard",staff,tc);
+    first_task=workboard.prepare(task_action,{task,"0","in-progress"},task_now);
+    auto tampered_task=first_task;tampered_task["expected"]=lfc::api::Json{std::int64_t{1}};
+    conflict=false;try{workboard.execute(task_action,tampered_task,staff,tc);}catch(const std::exception&){conflict=true;}assert(conflict);
+    assert(workboard.execute(task_action,first_task,staff,tc).find("in-progress")!=std::string::npos);
+    assert(!workboard.fresh(task_action.command,task_now)&&ops.dashboard(staff).tasks.at(0).revision==1);
+    conflict=false;try{ops.advance_task(task,0,"completed",staff);}catch(const std::exception&){conflict=true;}assert(conflict);
+    workboard.load("logistics:dashboard",staff,tc);auto complete=workboard.prepare(task_action,{task,"1","completed"},task_now);
+    assert(workboard.execute(task_action,complete,staff,tc).find("completed")!=std::string::npos);
+    workboard.load("logistics:dashboard",staff,tc);assert(workboard.choices(task_action.command,0,task_now).empty());
+    const std::string stale_task="aabbccdd-1234-4321-a123-abcde1234592";
+    assert(ops.create_task(stale_task,argv[11],argv[12],"Competing task",staff)=="assigned");
+    auto read_only=context;read_only.hints.erase("staff.shift.manage");lfc::api::WorkboardWorkspace restricted(client,logistics,read_only);
+    restricted.load("logistics:dashboard",staff,tc);assert(restricted.choices(task_action.command,2,task_now,stale_task).size()==1);
+    conflict=false;try{restricted.prepare(task_action,{stale_task,"0","cancelled"},task_now);}catch(const std::exception&){conflict=true;}assert(conflict);
+    workboard.load("logistics:dashboard",staff,tc);auto stale_review=workboard.prepare(task_action,{stale_task,"0","in-progress"},task_now);
+    assert(ops.advance_task(stale_task,0,"cancelled",staff)=="cancelled");
+    conflict=false;try{workboard.execute(task_action,stale_review,staff,tc);}catch(const std::exception&){conflict=true;}assert(conflict);
+    ProjectionFixture workboard_projection;lfc::api::WorkboardWorkspace projected_board(client,workboard_projection,context);
+    workboard_projection.body="{\"event_id\":\""+scope.event+"\",\"tasks\":[],\"announcements\":[],\"inventory\":[],\"truncated\":true}";
+    assert(projected_board.load("logistics:dashboard",staff,tc).find("Limited")!=std::string::npos);
+    assert(projected_board.choices(task_action.command,0,task_now).empty());
+    workboard_projection.body="{\"event_id\":\""+scope.event+"\",\"tasks\":[{\"id\":\"bad\",\"title\":\"test\",\"state\":\"assigned\",\"revision\":0}],\"announcements\":[],\"inventory\":[],\"truncated\":false}";
+    conflict=false;try{projected_board.load("logistics:dashboard",staff,tc);}catch(const std::exception&){conflict=true;}assert(conflict);
+
     bool isolated=false;try{lfc::api::Operations other(client,logistics,{scope.org,argv[13]});other.dashboard(staff);}catch(const std::exception&){isolated=true;}assert(isolated);
     lfc::api::RegistrationDesk desk(client,scope);lfc::api::DeskProof proofs{staff,reg};
     auto found=desk.lookup(argv[9],"aabbccdd-1234-4321-a123-abcde1234601",proofs);
@@ -259,7 +291,12 @@ int main(int argc,char** argv){
     const std::string announcement="aabbccdd-1234-4321-a123-abcde1234902";
     assert(ops.publish_notice(announcement,"Synthetic internal notice","No external delivery",staff)=="published");
     assert(ops.dashboard(staff).announcements.at(0).title=="Synthetic internal notice");
-    assert(ops.retract_notice(announcement,staff)=="retracted");assert(ops.dashboard(staff).announcements.empty());
+    workboard.load("logistics:dashboard",staff,tc);
+    auto retract=action("logistics:announcement-retract");
+    assert(workboard.choices(retract.command,0,task_now).at(0).value==announcement);
+    auto removal=workboard.prepare(retract,{announcement},task_now);
+    assert(workboard.review(retract,removal,task_now).find("Synthetic internal notice")!=std::string::npos);
+    assert(workboard.execute(retract,removal,staff,tc).find("withdrawal")!=std::string::npos);assert(ops.dashboard(staff).announcements.empty());
     lfc::api::WorkspaceActions controls(client,logistics,scope);
     const auto& registry=lfc::api::actions();
     for(const auto& action:registry){
