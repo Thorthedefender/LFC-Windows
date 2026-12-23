@@ -4,7 +4,7 @@ Louisiana Furry Convention, LLC **staff-only** native Windows workspace. Develop
 
 ## Build and validate
 
-Use exact signed Foundation dev.18 development candidate; packages and proof are pinned in `config/foundation-pin.json`. Windows native build uses verified LLVM-MinGW 20261117 (LLVM 23.1.6, archive digest in `config/windows-cross-toolchain.json`) and the exact Foundation34 static Schannel libcurl build; C++20. Portable tests use g++, libcurl, OpenSSL test-only encryption and ZBar test-only independent QR decode.
+Use exact signed Foundation dev.18 presentation/build candidate; the separate current account gateway integration uses exact Foundation61, Staff31, Reg26 and Website28. Presentation packages and proof are pinned in `config/foundation-pin.json`. Windows native build uses verified LLVM-MinGW 20261117 (LLVM 23.1.6, archive digest in `config/windows-cross-toolchain.json`) and the exact Foundation34 static Schannel libcurl build; C++20. Portable tests use g++, libcurl, OpenSSL test-only encryption and ZBar test-only independent QR decode.
 
 ```sh
 python scripts/build.py --candidate /path/to/foundation-candidate --output-dir dist/portable --mode portable
@@ -13,8 +13,8 @@ python scripts/build.py --candidate /path/to/foundation-candidate --output-dir d
 python tests/native_build.py /path/to/foundation-candidate /path/to/bin/x86_64-w64-mingw32-clang++ /path/to/verified-static-curl
 python tests/console_api.py /path/to/foundation-candidate /path/to/pinned-staff-dev22.pyz /path/to/pinned-reg-dev16.pyz
 python tests/current_cohort_console.py /path/to/foundation-candidate /path/to/pinned-staff-dev22.pyz /path/to/pinned-reg-dev20.pyz
-# Current F60 account gateway (historical regression commands above retain original pins)
-python scripts/check_account_gateway.py --foundation /path/to/foundation-source --staff /path/to/staff-dev29.pyz --reg /path/to/reg-dev25.pyz --website /path/to/website-dev26.pyz --foundation-candidate /path/to/foundation-dev60
+# Current F61 account gateway (historical regression commands above retain original pins)
+python scripts/check_account_gateway.py --foundation /path/to/foundation-source --staff /path/to/staff-dev31.pyz --reg /path/to/reg-dev26.pyz --website /path/to/website-dev28.pyz --foundation-candidate /path/to/foundation-dev61
 python tests/offline_api.py /path/to/foundation-candidate /path/to/pinned-staff-dev18.pyz /path/to/pinned-reg-dev16.pyz
 ```
 
