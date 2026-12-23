@@ -86,9 +86,10 @@ struct State {
     std::int64_t print_until=0;
     std::chrono::steady_clock::time_point start=std::chrono::steady_clock::now();
     std::int64_t base_elapsed_ms=0;
-    HWND title{},staff_label{},reg_label{},staff_edit{},reg_edit{},sign_in{},sign_out{},selector{},run{},newid{},output{},print_button{},badge_label{},badge_name{},offline_button{},update_button{},stage_button{},badge_select{},refresh_targets{};
+    HWND title{},staff_label{},reg_label{},staff_edit{},reg_edit{},sign_in{},sign_out{},category{},selector{},run{},newid{},output{},print_button{},badge_label{},badge_name{},offline_button{},update_button{},stage_button{},badge_select{},refresh_targets{};
     std::array<HWND,6> labels{},fields{};
     std::vector<std::size_t> visible;
+    std::vector<std::string> categories;
     std::future<std::string> pending;
     bool busy=false,close_pending=false,active=true,offline_only=false,update_read=false,signing_in=false;
     explicit State(Application& a,FixtureConfig f):app(a),cfg(std::move(f)),console_transport(transport(cfg,"console",cfg.console_origin)),logistics_transport(transport(cfg,"logistics",cfg.logistics_origin)),console(*console_transport,fixture_console_contract),ui(console,*logistics_transport,cfg.scope),session(*console_transport,app.workspace()){base_elapsed_ms=std::max<std::int64_t>(0,std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()-cfg.created_ms);}
@@ -104,6 +105,26 @@ struct State {
 };
 void result(State& s,std::string_view text){SetWindowTextW(s.output,widen(text).c_str());}
 void clear_fields(State& s){for(HWND field:s.fields)if(field)SetWindowTextW(field,L"");SetWindowTextW(s.output,L"");}
+bool offline_ready(State& s){return s.session.context()&&!s.cfg.offline_origin.empty()&&!s.reg.empty()&&s.session.context()->hints.contains("reg.badge.checkin");}
+std::string active_category(State& s){
+    auto row=SendMessageW(s.category,CB_GETCURSEL,0,0);if(row<0||static_cast<std::size_t>(row)>=s.categories.size())return {};
+    return s.categories[static_cast<std::size_t>(row)];
+}
+void list_categories(State& s){
+    s.categories.clear();SendMessageW(s.category,CB_RESETCONTENT,0,0);
+    if(s.offline_only)s.categories.push_back("Offline device");
+    else if(s.session.context()){
+        s.categories.push_back("All operations");
+        for(std::string_view group:{"Registration desk","Shifts","Workboard and inventory","Program and rooms","Vendor applications","Personnel and event","Finance and privacy","Safety"}){
+            bool eligible=std::any_of(actions().begin(),actions().end(),[&](const auto& a){return workspace_category(a.command)==group&&allowed(a,*s.session.context())&&(!a.reg||!s.reg.empty());});
+            if(eligible)s.categories.emplace_back(group);
+        }
+        if(offline_ready(s))s.categories.push_back("Offline device");
+    }else s.categories.push_back("Sign in to view workspaces");
+    for(auto& group:s.categories)SendMessageW(s.category,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(widen(group).c_str()));
+    SendMessageW(s.category,CB_SETCURSEL,0,0);
+    EnableWindow(s.category,!s.busy&&s.session.context()&&s.categories.size()>1);
+}
 void list(State& s){
     SendMessageW(s.selector,CB_RESETCONTENT,0,0);s.visible.clear();
     if(s.offline_only){
@@ -114,9 +135,10 @@ void list(State& s){
         SendMessageW(s.selector,CB_SETCURSEL,0,0);return;
     }
     if(!s.session.context())return;
-    for(std::size_t i=0;i<actions().size();++i){const auto& a=actions()[i];if(allowed(a,*s.session.context())&&(!a.reg||!s.reg.empty())){
+    auto group=active_category(s);
+    for(std::size_t i=0;i<actions().size();++i){const auto& a=actions()[i];if((group=="All operations"||workspace_category(a.command)==group)&&allowed(a,*s.session.context())&&(!a.reg||!s.reg.empty())){
         SendMessageW(s.selector,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(widen(a.label).c_str()));s.visible.push_back(i);}}
-    if(!s.cfg.offline_origin.empty()&&!s.reg.empty()&&s.session.context()->hints.contains("reg.badge.checkin")){
+    if((group=="All operations"||group=="Offline device")&&offline_ready(s)){
         std::size_t offset=0;for(const auto* n:{L"Offline enroll and lease",L"Offline load existing cache",L"Offline queue scan",L"Offline reconcile",L"Offline revoke"}){
             SendMessageW(s.selector,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(n));s.visible.push_back(actions().size()+offset++);
         }
@@ -233,7 +255,7 @@ void show_fields(State& s){
     }
 }
 void signout(State& s){
-    s.clear();SetWindowTextW(s.staff_edit,L"");SetWindowTextW(s.reg_edit,L"");SetWindowTextW(s.badge_name,L"");list(s);show_fields(s);
+    s.clear();SetWindowTextW(s.staff_edit,L"");SetWindowTextW(s.reg_edit,L"");SetWindowTextW(s.badge_name,L"");list_categories(s);list(s);show_fields(s);
     result(s,"Signed out. No local protected result retained.");
 }
 void enable_controls(State& s,bool enabled);
@@ -290,15 +312,15 @@ std::string run_offline(State& s,std::size_t operation,std::vector<std::string>&
     throw std::invalid_argument("Invalid offline action");
 }
 void enable_controls(State& s,bool enabled){
-    for(HWND control:{s.staff_edit,s.reg_edit,s.sign_in,s.sign_out,s.selector,s.run,s.newid,s.badge_name,s.print_button,s.offline_button,s.update_button,s.stage_button,s.badge_select,s.refresh_targets})EnableWindow(control,enabled);
+    for(HWND control:{s.staff_edit,s.reg_edit,s.sign_in,s.sign_out,s.category,s.selector,s.run,s.newid,s.badge_name,s.print_button,s.offline_button,s.update_button,s.stage_button,s.badge_select,s.refresh_targets})EnableWindow(control,enabled);
     for(HWND control:s.fields)EnableWindow(control,enabled);
     for(HWND control:s.program_picks)EnableWindow(control,enabled);
-    if(enabled){EnableWindow(s.run,selected(s).has_value());EnableWindow(s.newid,selected(s).has_value());configure_desk_controls(s);configure_program_controls(s);}
+    if(enabled){EnableWindow(s.category,s.session.context()&&s.categories.size()>1);EnableWindow(s.run,selected(s).has_value());EnableWindow(s.newid,selected(s).has_value());configure_desk_controls(s);configure_program_controls(s);}
 }
 void refresh_program_targets(State& s){
     if(s.busy||!s.program||!s.session.current(s.now())||!s.bench_active()||!ProgramWorkspace::selection_command(command(s)))return;
     const auto selected=command(s);
-    const std::string read=WorkboardWorkspace::selection_command(selected)?"logistics:dashboard":selected.starts_with("panel-")?"program-admin":"vendor-admin";
+    const std::string read=ShiftWorkspace::selection_command(selected)?"shifts":WorkboardWorkspace::selection_command(selected)?"logistics:dashboard":selected.starts_with("panel-")?"program-admin":"vendor-admin";
     try{
         s.busy=true;enable_controls(s,false);result(s,"Refreshing exact eligible targets from owning Staff…");
         s.pending=std::async(std::launch::async,[&s,read]()->std::string{
@@ -408,7 +430,7 @@ void layout(HWND w,State& s){
     move(s.reg_label,margin,y,lab,edit);move(s.reg_edit,margin+lab+gap,y,width-lab-gap,edit);y+=edit+gap;
     move(s.sign_in,margin,y,px(120),px(30));move(s.sign_out,margin+px(126),y,px(120),px(30));move(s.offline_button,margin+px(252),y,px(200),px(30));y+=px(36);
     move(s.update_button,margin,y,(width-gap)/2,px(30));move(s.stage_button,margin+(width-gap)/2+gap,y,(width-gap)/2,px(30));y+=px(36);
-    move(s.selector,margin,y,width,px(220));y+=px(34);
+    int category_width=std::max(px(175),width*36/100);move(s.category,margin,y,category_width,px(220));move(s.selector,margin+category_width+gap,y,width-category_width-gap,px(220));SendMessageW(s.selector,CB_SETDROPPEDWIDTH,static_cast<WPARAM>(width),0);y+=px(34);
     const bool two=width>=px(620);
     int cell=two?(width-gap)/2:width,small_label=two?px(105):lab;
     for(std::size_t i=0;i<s.fields.size();++i){
@@ -436,6 +458,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         s->sign_in=child(w,L"BUTTON",L"Sign in",WS_TABSTOP,203);s->sign_out=child(w,L"BUTTON",L"Sign out",WS_TABSTOP,204);s->offline_button=child(w,L"BUTTON",L"Offline cache recovery",WS_TABSTOP,206);
         s->update_button=child(w,L"BUTTON",L"Check signed staff offer",WS_TABSTOP,207);
         s->stage_button=child(w,L"BUTTON",L"Stage signed test EXE",WS_TABSTOP,208);
+        s->category=child(w,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL,236);
         s->selector=child(w,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL,205);
         for(std::size_t i=0;i<s->fields.size();++i){
             s->labels[i]=child(w,L"STATIC",L"",SS_LEFT);s->fields[i]=child(w,L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,210+static_cast<unsigned>(i),WS_EX_CLIENTEDGE);
@@ -447,7 +470,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         s->badge_label=child(w,L"STATIC",L"Badge print label",SS_LEFT);s->badge_name=child(w,L"EDIT",L"Synthetic attendee",WS_TABSTOP|ES_READONLY|ES_AUTOHSCROLL,222,WS_EX_CLIENTEDGE);SendMessageW(s->badge_name,EM_SETLIMITTEXT,100,0);
         s->print_button=child(w,L"BUTTON",L"Print reissued test badge",WS_TABSTOP,223);
         s->output=child(w,L"EDIT",L"Local test issuer only. No live access.",ES_MULTILINE|ES_READONLY|WS_VSCROLL|WS_TABSTOP,224,WS_EX_CLIENTEDGE);
-        list(*s);show_fields(*s);layout(w,*s);SetTimer(w,1,100,nullptr);return 0;
+        list_categories(*s);list(*s);show_fields(*s);layout(w,*s);SetTimer(w,1,100,nullptr);return 0;
     case WM_SIZE:if(s&&s->output)layout(w,*s);return 0;
     case WM_GETMINMAXINFO:{auto* info=reinterpret_cast<MINMAXINFO*>(lp);UINT dpi=GetDpiForWindow(w);if(!dpi)dpi=96;info->ptMinTrackSize.x=MulDiv(650,static_cast<int>(dpi),96);info->ptMinTrackSize.y=MulDiv(620,static_cast<int>(dpi),96);return 0;}
     case WM_DPICHANGED:{auto* suggested=reinterpret_cast<RECT*>(lp);SetWindowPos(w,nullptr,suggested->left,suggested->top,suggested->right-suggested->left,suggested->bottom-suggested->top,SWP_NOZORDER|SWP_NOACTIVATE);if(s)layout(w,*s);return 0;}
@@ -457,7 +480,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
             auto status=s->pending.get();s->busy=false;
             if(s->close_pending){DestroyWindow(w);return 0;}
             if(!s->bench_active()){s->signing_in=false;signout(*s);enable_controls(*s,false);result(*s,"Signed test profile expired. Restart with a fresh profile.");return 0;}
-            if(s->signing_in){s->signing_in=false;if(!s->session.current(s->now()))signout(*s);else{list(*s);show_fields(*s);}
+            if(s->signing_in){s->signing_in=false;if(!s->session.current(s->now()))signout(*s);else{list_categories(*s);list(*s);show_fields(*s);}
                 enable_controls(*s,true);if(s->active)result(*s,status);return 0;}
             if(s->update_read){s->update_read=false;if(s->session.context()&&!s->session.current(s->now()))signout(*s);enable_controls(*s,true);if(s->active)result(*s,status);return 0;}
             if(!s->offline_only&&!s->session.current(s->now()))signout(*s);
@@ -473,7 +496,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         switch(LOWORD(wp)){
         case 203:sign_in(*s);return 0;
         case 204:signout(*s);return 0;
-        case 206:signout(*s);s->offline_only=true;list(*s);show_fields(*s);result(*s,"Offline recovery only. Enter prior synthetic actor/device IDs and recover the DPAPI-protected cache. No new lease, data read, admission confirmation or reconciliation without fresh online authorization.");return 0;
+        case 206:signout(*s);s->offline_only=true;list_categories(*s);list(*s);show_fields(*s);result(*s,"Offline recovery only. Enter prior synthetic actor/device IDs and recover the DPAPI-protected cache. No new lease, data read, admission confirmation or reconciliation without fresh online authorization.");return 0;
         case 207:case 208:{
             bool stage=LOWORD(wp)==208;
             if(stage&&MessageBoxW(w,L"Verify and stage the signed staff TEST EXE only? No installation or execution.",L"Stage test package",MB_YESNO|MB_ICONQUESTION)!=IDYES)return 0;
@@ -486,6 +509,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
                     auto r=source.check_bound(crypto);return "Synthetic fixture baseline: dev.0\nVerified offer: "+r.version+"\n"+r.status+"\nSequence: "+std::to_string(r.sequence)+"\nNo installation.";
                 }catch(...){return std::string("No verified current test update offer. Installation disabled.");}
             });}catch(...){s->busy=false;s->update_read=false;enable_controls(*s,true);result(*s,"Test update unavailable.");}return 0;}
+        case 236:if(HIWORD(wp)==CBN_SELCHANGE){if(s->program)s->program->clear();list(*s);show_fields(*s);}return 0;
         case 205:if(HIWORD(wp)==CBN_SELCHANGE)show_fields(*s);return 0;
         case 220:run(*s);return 0;
         case 226:refresh_program_targets(*s);return 0;

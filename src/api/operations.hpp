@@ -2,7 +2,7 @@
 #include "console.hpp"
 
 namespace lfc::api {
-struct Member {std::string id,role,state;};
+struct Member {std::string id,role,state,actor;};
 struct Shift {std::string id,department,name,starts,ends;std::int64_t capacity;};
 struct Task {std::string id,title,state;std::int64_t revision;};
 struct Notice {std::string id,title,body;};

@@ -1,4 +1,5 @@
 #include "operations.hpp"
+#include "program.hpp"
 #include <regex>
 #include <algorithm>
 #include <set>
@@ -10,7 +11,7 @@ const std::string& str(const Object& o,const char* k){return o.at(k).as<std::str
 std::int64_t num(const Object& o,const char* k){auto v=o.at(k).as<std::int64_t>();if(v<0)throw std::runtime_error("Invalid amount");return v;}
 bool uuid(const std::string& s){static const std::regex r("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}");return std::regex_match(s,r);}
 void exact(const Object& o,std::initializer_list<const char*> keys){if(o.size()!=keys.size()||std::any_of(keys.begin(),keys.end(),[&](auto k){return !o.contains(k);}))throw std::runtime_error("Invalid dashboard fields");}
-std::string id(const Object& o){auto s=str(o,"id");static const std::regex r("[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}");if(!std::regex_match(s,r))throw std::runtime_error("Invalid dashboard ID");return s;}
+std::string id(const Object& o,const char* key="id"){auto s=str(o,key);static const std::regex r("[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}");if(!std::regex_match(s,r))throw std::runtime_error("Invalid dashboard ID");return s;}
 std::string label(const Object& o,const char* key,std::size_t max=400,bool multiline=false){auto s=str(o,key);if(s.empty()||s.size()>max||std::any_of(s.begin(),s.end(),[&](unsigned char c){return (c<32&&!(multiline&&(c=='\n'||c=='\r'||c=='\t')))||c==127;}))throw std::runtime_error("Invalid dashboard label");return s;}
 template<class T> void unique(const std::vector<T>& rows){std::set<std::string> seen;for(auto& row:rows)if(!seen.insert(row.id).second)throw std::runtime_error("Duplicate dashboard ID");}
 std::string state(const Json& j){return str(j.as<Object>(),"state");}
@@ -24,8 +25,23 @@ Operations::Operations(ConsoleClient& c,Transport& t,Scope s):console_(c),logist
 }
 std::string Operations::route(std::string_view command) const{return "/staff/v1/orgs/"+scope_.org+"/events/"+scope_.event+"/logistics/"+std::string(command);}
 std::string Operations::change(std::string_view cmd,Object fields,std::string_view proof){return state(parse_json(logistics_.post(route(cmd),encode_json(Json{fields}),proof)));}
-std::vector<Member> Operations::members(std::string_view p){auto j=console_.invoke(scope_,"directory",{},p);return rows<Member>(j.as<Object>(),"items",[](const Object& o){return Member{str(o,"membership_id"),str(o,"role"),str(o,"state")};});}
-std::vector<Shift> Operations::shifts(std::string_view p){auto j=console_.invoke(scope_,"shifts",{},p);return rows<Shift>(j.as<Object>(),"items",[](const Object& o){return Shift{str(o,"id"),str(o,"department_id"),str(o,"name"),str(o,"starts_at"),str(o,"ends_at"),num(o,"capacity")};});}
+std::vector<Member> Operations::members(std::string_view p){
+    auto j=console_.invoke(scope_,"directory",{},p);auto& root=j.as<Object>();exact(root,{"items"});
+    auto result=rows<Member>(root,"items",[](const Object& o){
+        exact(o,{"membership_id","actor_id","role","state"});auto state=str(o,"state");
+        if(state!="pending"&&state!="active"&&state!="offboarded")throw std::runtime_error("Invalid member state");
+        return Member{id(o,"membership_id"),label(o,"role"),state,id(o,"actor_id")};
+    });unique(result);std::set<std::string> actors;for(auto& member:result)if(!actors.insert(member.actor).second)throw std::runtime_error("Duplicate actor");return result;
+}
+std::vector<Shift> Operations::shifts(std::string_view p){
+    auto j=console_.invoke(scope_,"shifts",{},p);auto& root=j.as<Object>();exact(root,{"items"});
+    auto result=rows<Shift>(root,"items",[](const Object& o){
+        exact(o,{"id","department_id","name","starts_at","ends_at","capacity"});
+        auto start=str(o,"starts_at"),end=str(o,"ends_at");auto capacity=num(o,"capacity");
+        if(!canonical_program_time(start)||!canonical_program_time(end)||start>=end||capacity<1||capacity>100)throw std::runtime_error("Invalid shift range or capacity");
+        return Shift{id(o),id(o,"department_id"),label(o,"name"),start,end,capacity};
+    });unique(result);return result;
+}
 std::string Operations::create_shift(const Shift& s,std::string_view p){return state(console_.invoke(scope_,"shift-create",{{"shift_id",Json{s.id}},{"department",Json{s.department}},{"name",Json{s.name}},{"starts",Json{s.starts}},{"ends",Json{s.ends}},{"capacity",Json{s.capacity}}},p));}
 std::string Operations::assign_shift(std::string s,std::string m,std::string_view p){return state(console_.invoke(scope_,"shift-assign",{{"shift",Json{s}},{"member",Json{m}}},p));}
 Dashboard Operations::dashboard(std::string_view p){

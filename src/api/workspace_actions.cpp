@@ -62,6 +62,17 @@ const std::vector<WorkspaceAction>& actions(){
         {"Offboard membership","offboard","staff.membership.revoke",{t("membership_id")},false}
     };return registry;
 }
+std::string_view workspace_category(std::string_view command){
+    if(command=="shifts"||command.starts_with("shift-"))return "Shifts";
+    if(command.starts_with("logistics:"))return "Workboard and inventory";
+    if(command=="program-admin"||command=="room-create"||command.starts_with("panel-"))return "Program and rooms";
+    if(command.starts_with("vendor-"))return "Vendor applications";
+    if(command=="finance"||command=="privacy-queue"||command.starts_with("desk:privacy-")||command.starts_with("desk:refund-")||command.starts_with("desk:export-"))return "Finance and privacy";
+    if(command.starts_with("desk:"))return "Registration desk";
+    if(command.starts_with("incident-"))return "Safety";
+    if(command=="directory"||command=="event-publish"||command=="offboard"||command.starts_with("invite-"))return "Personnel and event";
+    throw std::invalid_argument("Unregistered staff workspace command");
+}
 bool allowed(const WorkspaceAction& action,const Context& c){return action.permission.empty()||c.hints.contains(action.permission);}
 Object parse_fields(const WorkspaceAction& a,const std::vector<std::string>& values){
     if(values.size()!=a.fields.size())throw std::invalid_argument("Invalid fields");

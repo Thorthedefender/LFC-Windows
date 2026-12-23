@@ -2,6 +2,7 @@
 #include "program.hpp"
 #include "workspace_actions.hpp"
 #include "workboard_workspace.hpp"
+#include "shift_workspace.hpp"
 #include <optional>
 #include <functional>
 
@@ -13,6 +14,7 @@ class ProgramWorkspace final {
     ProgramVendor provider_;
     Context context_;
     std::optional<WorkboardWorkspace> workboard_;
+    std::optional<ShiftWorkspace> shifts_;
     std::optional<ProgramView> program_;
     std::optional<VendorView> vendors_;
     std::int64_t program_until_=0,vendor_until_=0;
