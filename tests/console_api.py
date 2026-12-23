@@ -10,14 +10,15 @@ from consume_pin import parse_pin,verify_pin
 from qr_decode import decode_pgm
 
 
-def run(candidate,staff_package,reg_package):
+def run(candidate,staff_package,reg_package,*,reg_check=None):
     pin=json.loads((ROOT/"config/staff-console-pin.json").read_text())
     assert sha256(staff_package.read_bytes()).hexdigest()==pin["artifact_sha256"]
     with ZipFile(staff_package) as archive:
         raw=archive.read("staff_system/console/console-v1.json")
         assert sha256(raw).hexdigest()==pin["contract_sha256"] and raw==(ROOT/"config/staff-console-v1.json").read_bytes()
         reg_pin=json.loads(archive.read("staff_system/integration/reg-privacy-pin.json"))
-        assert sha256(reg_package.read_bytes()).hexdigest()==reg_pin["artifact_sha256"]
+        if reg_check is None:assert sha256(reg_package.read_bytes()).hexdigest()==reg_pin["artifact_sha256"]
+        else:reg_check(staff_package,reg_package,reg_pin)
     foundation=parse_pin((ROOT/"config/foundation-pin.json").read_bytes(),"LFC-Windows")
     artifacts=verify_pin(candidate.absolute(),foundation)
     with tempfile.TemporaryDirectory() as artifact_root:
