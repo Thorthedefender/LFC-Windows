@@ -212,7 +212,13 @@ void configure_program_controls(State& s){
 }
 void initialize_desk(State& s){
     if(!s.session.context())return;
-    if(s.cfg.bench_session){
+    if(s.cfg.account_session&&s.cfg.account_session->profile().paired_available()){
+        try{
+            const auto& p=s.cfg.account_session->profile();
+            s.desk_crypto=std::make_unique<offline::DpapiCrypto>();s.desk_storage=desk_vault(s.cfg.scope,p.device);
+            s.desk_journal=std::make_unique<ReplacementJournal>(*s.desk_crypto,*s.desk_storage,s.cfg.scope,s.session.context()->actor,p.device,p.trust_fingerprint);
+        }catch(...){s.desk_journal.reset();s.desk_storage.reset();s.desk_crypto.reset();}
+    }else if(s.cfg.bench_session){
         try{
             const auto& p=s.cfg.bench_session->profile();
             s.desk_crypto=std::make_unique<offline::DpapiCrypto>();s.desk_storage=desk_vault(s.cfg.scope,p.device);
@@ -222,6 +228,7 @@ void initialize_desk(State& s){
     s.desk=std::make_unique<DeskWorkspace>(s.console,*s.session.context(),s.desk_journal.get());
     s.program=std::make_unique<ProgramWorkspace>(s.console,*s.session.context(),s.logistics_transport.get());
 }
+std::string fixed_device(const State& s){if(s.cfg.account_session)return s.cfg.account_session->profile().device;if(s.cfg.bench_session)return s.cfg.bench_session->profile().device;return {};}
 void show_fields(State& s){
     clear_fields(s);auto choice=selected(s);auto cmd=command(s);std::vector<InputField> spec;
     if(choice&&*choice<actions().size())spec=actions()[*choice].fields;
@@ -241,7 +248,7 @@ void show_fields(State& s){
         bool show=i<spec.size();ShowWindow(s.fields[i],show?SW_SHOW:SW_HIDE);ShowWindow(s.labels[i],show?SW_SHOW:SW_HIDE);
         SendMessageW(s.fields[i],EM_SETREADONLY,FALSE,0);
         if(show){SetWindowTextW(s.labels[i],widen(spec[i].name).c_str());SendMessageW(s.fields[i],EM_SETPASSWORDCHAR,spec[i].kind==InputKind::secret?L'●':0,0);
-            if(s.cfg.bench_session&&spec[i].name=="device_id"){SetWindowTextW(s.fields[i],widen(s.cfg.bench_session->profile().device).c_str());SendMessageW(s.fields[i],EM_SETREADONLY,TRUE,0);}}
+            if(!fixed_device(s).empty()&&spec[i].name=="device_id"){SetWindowTextW(s.fields[i],widen(fixed_device(s)).c_str());SendMessageW(s.fields[i],EM_SETREADONLY,TRUE,0);}}
     }
     EnableWindow(s.run,choice.has_value());EnableWindow(s.newid,choice.has_value());configure_desk_controls(s);configure_program_controls(s);
     if(cmd=="desk:reissue"&&s.desk){
@@ -264,7 +271,7 @@ void enable_controls(State& s,bool enabled);
 void sign_in(State& s){
     if(s.busy)return;
     s.clear();try{
-        if(s.cfg.account_session){if(!s.cfg.account_session->active())throw std::runtime_error("Account expired");s.staff=account::bound_proof;}else{s.staff=get(s.staff_edit);s.reg=get(s.reg_edit);}SetWindowTextW(s.staff_edit,L"");SetWindowTextW(s.reg_edit,L"");
+        if(s.cfg.account_session){if(!s.cfg.account_session->active())throw std::runtime_error("Account expired");s.staff=account::bound_proof;if(s.cfg.account_session->profile().paired_available())s.reg=account::bound_proof;}else{s.staff=get(s.staff_edit);s.reg=get(s.reg_edit);}SetWindowTextW(s.staff_edit,L"");SetWindowTextW(s.reg_edit,L"");
         s.busy=true;s.signing_in=true;enable_controls(s,false);result(s,"Verifying staff identity and event permissions…");
         s.pending=std::async(std::launch::async,[&s]{
             if(!s.session.refresh(s.cfg.scope,s.staff,s.now()))return std::string("Staff MFA/session denied. Check profile, provider and scope.");
@@ -274,7 +281,7 @@ void sign_in(State& s){
     }catch(...){s.busy=false;s.signing_in=false;signout(s);enable_controls(s,true);result(s,"Verified fixture staff session unavailable.");}
 }
 void bind_offline(State& s,std::string device,std::string actor){
-    if((s.cfg.bench_session&&device!=s.cfg.bench_session->profile().device)||!offline::identifier(device)||!offline::identifier(actor)||s.cfg.cache_root.empty())throw std::invalid_argument("Invalid offline device");
+    if((!fixed_device(s).empty()&&device!=fixed_device(s))||!offline::identifier(device)||!offline::identifier(actor)||s.cfg.cache_root.empty())throw std::invalid_argument("Invalid offline device");
     std::filesystem::create_directories(s.cfg.cache_root);
     s.queue.reset();s.storage.reset();s.gateway.reset();s.offline_transport=transport(s.cfg,"offline",s.cfg.offline_origin);
     offline::Device scope{s.cfg.scope,actor,device};
@@ -551,7 +558,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
             for(std::size_t i=0;i<s->fields.size();++i)if(IsWindowVisible(s->fields[i])&&get(s->fields[i]).empty()){
                 auto key=get(s->labels[i]);bool create=key=="operation_id"||
                     (key=="resource_id"&&(command=="desk:checkin"||command=="desk:refund-request"||command=="desk:export-request"))||
-                    (key=="request_id"&&command=="desk:reissue")||(key=="device_id"&&command=="offline-0"&&!s->cfg.bench_session)||
+                    (key=="request_id"&&command=="desk:reissue")||(key=="device_id"&&command=="offline-0"&&fixed_device(*s).empty())||
                     (key=="shift_id"&&command=="shift-create")||(key=="room_id"&&command=="room-create")||
                     (key=="item_id"&&command=="panel-schedule")||(key=="application"&&(command=="panel-apply"||command=="vendor-apply"))||
                     (key=="pool"&&command=="vendor-pool")||(key=="incident"&&command=="incident-report")||
@@ -595,9 +602,17 @@ FixtureConfig from_bench(std::shared_ptr<bench::BenchTls> session){
 FixtureConfig from_account(std::shared_ptr<account::Session> session){
     if(!session||!session->active()||!session->profile().lanes.contains("windows-logistics"))throw std::invalid_argument("Verified staff account required");
     const auto& p=session->profile();
-    // Paired desk/offline and signed update lanes remain gated until their
-    // account-linked integration is verified. No legacy credential fallback.
-    return {"account","account","",p.scope,p.fixture_epoch,bench::wall_seconds()*1000,{},nullptr,std::move(session)};
+    // The verified account profile advertises a fixed offline device and
+    // independent trust only when the paired workspace can be offered.
+    // The actual owning provider still authorizes every paired operation.
+    std::filesystem::path cache;
+    if(p.paired_available()){
+        PWSTR local=nullptr;
+        if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,KF_FLAG_DEFAULT,nullptr,&local))||!local)throw std::runtime_error("Private cache location unavailable");
+        std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)> owned(local,CoTaskMemFree);
+        cache=std::filesystem::path(local)/L"LFC"/L"StaffSyntheticTest"/widen(p.scope.org)/widen(p.scope.event)/widen(p.actor)/widen(p.device)/widen(p.trust_fingerprint);
+    }
+    return {"account","account",p.paired_available()?"account":"",p.scope,p.fixture_epoch,bench::wall_seconds()*1000,std::move(cache),nullptr,std::move(session)};
 }
 int run_fixture_workspace(Application& app,FixtureConfig config){
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
