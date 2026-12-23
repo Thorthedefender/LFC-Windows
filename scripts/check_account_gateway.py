@@ -43,7 +43,7 @@ def main(foundation,staff,reg,compiler,website=None,candidate=None,android_jar=N
                 if archive.read("staff_system/console/console-v1.json")!=(ROOT/"config/staff-role-console-v1.json").read_bytes():raise ValueError("Current Windows console contract mismatch")
             if (android_jar is None)!=(android_probe is None):raise ValueError("Both Android JAR and paired probe required together.")
             android=[] if android_jar is None else ["--android-jar",str(android_jar),"--android-paired-probe",str(android_probe)]
-            subprocess.run([sys.executable,str(foundation/"scripts/account_bench.py"),"--cohort","round2-role","--foundation",str(candidate),"--staff",str(staff),
+            subprocess.run([sys.executable,str(foundation/"scripts/account_bench.py"),"--cohort","round3-pairing","--foundation",str(candidate),"--staff",str(staff),
                 "--reg",str(reg),"--website",str(website),"--self-test","--windows-paired-probe",str(probe),*android],check=True,timeout=130)
 
 if __name__=="__main__":

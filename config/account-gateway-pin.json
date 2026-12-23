@@ -1,29 +1,29 @@
 {
   "provider": "LFC-Foundation",
-  "provider_commit": "b256354f2a8604bfda0387c59c28aaff74119299",
-  "provider_version": "0.1.0-dev.62",
+  "provider_commit": "d57bba659e6f349414e3659c346775a4575e848f",
+  "provider_version": "0.1.0-dev.65",
   "reg": {
-    "artifact_sha256": "d7b437e08c3d45dea09fa570e28c95a1240688f35b68cccacd03416cdd64173f",
-    "source_commit": "f36ec6a79aec41609510141f63fc784ff16d7d82",
-    "version": "0.1.0-dev.27"
+    "artifact_sha256": "9889b0d6a5a38534efb9277ffdb67d6366622800af11f4e3d1e0474bbf209a19",
+    "source_commit": "e47d3e0905ccf917f53dae55f57cf8b366fdb7d7",
+    "version": "0.1.0-dev.28"
   },
-  "runtime_sha256": "1503992ad27825f63dbf89914fc97564caf79e9056d62a8fee494f8782f0dbf1",
+  "runtime_sha256": "b3e72c21090a9852e17a48b9a8ca8f65694b5616e54a7134ebee353ef0babfe1",
   "schema_version": 1,
   "source_sha256": {
-    "src/lfc_foundation/connector/accounts.py": "dec33b7f752094873ab26f07c8b553538adb7eec21c59dbef40c0ff67909f5b5",
+    "src/lfc_foundation/connector/accounts.py": "2d516910852c791e3eb8edb1fd10ac77b3c04cdc83bb9660f2af6c717aa1fc1d",
     "src/lfc_foundation/connector/provider_dispatch.py": "bfee09dc91bf7500f7e44a98f492597d8d9a664a15ede04023ff7e1b720fb9e2",
     "src/lfc_foundation/connector/server.py": "a3bf3da6152d955b05932e9fdd208baf117ba75a12e24813641eac389165633e",
     "src/lfc_foundation/ecosystem/lan_routes.py": "8693d70f31ff49157bf50c1b286865aa5b3f21b97e55abf212668ecf4c3954bc"
   },
   "staff": {
-    "artifact_sha256": "120c38c10e8688b1f3c24abadb0c1c1bb915ab898ef4effd328289d67448f8ad",
-    "source_commit": "f60dfb6c20ba0cdf78bdbdbf3b81944fe709f8f5",
-    "version": "0.1.0-dev.32"
+    "artifact_sha256": "9e412c6955d6fbda0f8d8a02f10b95747f87e04294aa6e448698d5f105d0312e",
+    "source_commit": "b3f288944c6c5954e122db0d60552b8415601e8d",
+    "version": "0.1.0-dev.33"
   },
   "status": "development-only",
   "website": {
-    "artifact_sha256": "9db0d366b2f4014251833c950e05a14c909c63e971ef0d019e419eea6e2ff3fb",
-    "source_commit": "cdf8738330e6a33636346ded0d91deefe1809c11",
-    "version": "0.1.0-dev.29"
+    "artifact_sha256": "031bca226e7abe2409b6ce3e80a99c06f858a880afb37861538a1c63cea0e379",
+    "source_commit": "594873c85d6cd861152079e76be6db263d9b02ca",
+    "version": "0.1.0-dev.30"
   }
 }
