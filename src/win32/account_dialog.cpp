@@ -61,7 +61,7 @@ LRESULT CALLBACK proc(HWND w,UINT message,WPARAM wp,LPARAM lp){
         d->cert_status=add(L"STATIC",L"No certificate selected.",0,278,105,355,25,0);
         add(L"STATIC",L"Independent SHA-256 fingerprint from the server operator",0,14,142,620,22,0);
         d->fingerprint=add(L"EDIT",L"",WS_BORDER|WS_TABSTOP|ES_AUTOHSCROLL,14,167,620,26,303);
-        add(L"STATIC",L"One-time staff account code",0,14,204,620,22,0);
+        add(L"STATIC",L"One-time staff pairing code (9-digit or long)",0,14,204,620,22,0);
         d->code=add(L"EDIT",L"",WS_BORDER|WS_TABSTOP|ES_PASSWORD|ES_AUTOHSCROLL,14,229,620,26,304);
         d->connect=add(L"BUTTON",L"Connect securely",WS_TABSTOP|BS_DEFPUSHBUTTON,14,270,157,32,IDOK);
         d->cancel=add(L"BUTTON",L"Cancel",WS_TABSTOP,180,270,110,32,IDCANCEL);
@@ -85,7 +85,7 @@ LRESULT CALLBACK proc(HWND w,UINT message,WPARAM wp,LPARAM lp){
                 auto address=read_ascii(d->address,30),fingerprint=read_ascii(d->fingerprint,64);code=read_ascii(d->code,43);
                 // Verify the independent fingerprint and origin before sending any code.
                 bench::CngProfile crypto;auto wire=std::make_shared<account::PinnedWire>(address,d->cert,fingerprint,crypto);
-                if(!account::proof_format(code))throw std::invalid_argument("Invalid code");
+                if(!account::pairing_format(code))throw std::invalid_argument("Invalid code");
                 SetWindowTextW(d->code,L"");controls(*d,false);d->busy=true;SetWindowTextW(d->status,L"Verifying HTTPS and pairing the staff account…");
                 d->pending=std::async(std::launch::async,[wire,secret=std::move(code)]() mutable{
                     struct Wipe{std::string& value;~Wipe(){account::erase(value);}}wipe{secret};

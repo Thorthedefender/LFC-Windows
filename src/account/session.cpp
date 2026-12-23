@@ -29,13 +29,17 @@ struct Wipe {std::string text;~Wipe(){erase(text);}};
 bool proof_format(std::string_view v)noexcept{
     return v.size()==43&&std::all_of(v.begin(),v.end(),[](char c){return (c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='-'||c=='_';});
 }
+bool pairing_format(std::string_view v)noexcept{
+    return proof_format(v)||(v.size()==9&&v.front()=='1'&&
+        std::all_of(v.begin()+1,v.end(),[](char c){return c>='0'&&c<='9';}));
+}
 void erase(std::string& value)noexcept{volatile char* bytes=value.data();for(std::size_t i=0;i<value.size();++i)bytes[i]=0;value.clear();}
 Session::Session(std::shared_ptr<Wire> wire,Clock wall,Clock tick):wire_(std::move(wire)),wall_(std::move(wall)),tick_(std::move(tick)){
     if(!wire_||!wall_||!tick_)deny();
 }
 Session::~Session(){erase(token_);}
 std::shared_ptr<Session> Session::pair(std::shared_ptr<Wire> wire,std::string_view code,Clock wall,Clock tick){
-    if(!proof_format(code))deny();
+    if(!pairing_format(code))deny();
     auto out=std::shared_ptr<Session>(new Session(std::move(wire),std::move(wall),std::move(tick)));
     try{out->exchange(code);return out;}catch(...){out->logout();throw;}
 }

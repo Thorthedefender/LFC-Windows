@@ -1,0 +1,16 @@
+{
+  "provider": "LFC-Foundation",
+  "provider_commit": "a7a30c942318a530fbd9f934e183cd5833cccf95",
+  "provider_version": "0.1.0-dev.63",
+  "runtime_sha256": "0e0eb9bec9931ec43f63cf792e465e359bc1425543aefb7ab26d8dcda0b12d41",
+  "schema_version": 1,
+  "scope": "Manual ordinary pairing reference only; immutable F62 signed role cohort retained.",
+  "source_sha256": {
+    "scripts/check_account_provider_dispatch.py": "cf72192f99df107a7168966a6ef99d53e55537627143095aa677f98a379274e9",
+    "src/lfc_foundation/connector/accounts.py": "151eb3fdac0a572d87f2dcd4c307d1db5738d915ed8b62c1c368573265bba2e5",
+    "src/lfc_foundation/connector/manual_pairing.py": "485d38e9eafb34f3c1433175131258486d750bd48eeabd9195c4f0fbed873952",
+    "src/lfc_foundation/connector/provider_dispatch.py": "bfee09dc91bf7500f7e44a98f492597d8d9a664a15ede04023ff7e1b720fb9e2",
+    "src/lfc_foundation/connector/server.py": "a3bf3da6152d955b05932e9fdd208baf117ba75a12e24813641eac389165633e"
+  },
+  "status": "development-only"
+}

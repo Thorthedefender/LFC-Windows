@@ -45,6 +45,8 @@ template<class F>void denied(F f){try{f();}catch(const std::exception&){return;}
 }
 int main(){
     std::int64_t wall=start,tick=1000;
+    assert(account::pairing_format("112345678")&&!account::proof_format("112345678"));
+    assert(!account::pairing_format("212345678")&&!account::pairing_format("11234567")&&account::pairing_format(code));
     auto w=std::make_shared<Fake>();auto pair=[&](std::shared_ptr<Fake> f){return account::Session::pair(f,code,[&]{return wall;},[&]{return tick;});};
     auto s=pair(w);assert(s->active()&&s->profile().actor==actor&&s->fixture_clock()==start);
     account::Transport c(s,"console"),l(s,"logistics");auto base="/staff/v1/orgs/"+org+"/events/"+event;
