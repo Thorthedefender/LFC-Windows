@@ -101,3 +101,5 @@ Staff native workspace also includes a role-filtered category chooser (All opera
 **034 — exact current gateway metadata:** [Evidence](docs/transactions/034-STAFF37_REG31_WEBSITE36_PINS.md). Windows32 unchanged native and portable artifacts, verified current Staff37/Reg31/Website36 account and paired TLS scope. Physical acceptance remains separate.
 
 **035 — Windows Staff recovery:** [Evidence](docs/transactions/035-NATIVE_STAFF_RECOVERY.md). Separate Windows-issued one-use code and existing fresh TOTP; actual local TLS, secure recovery mode, explicit copy and timed clear, and repeated x64 cross-build. No MFA reset, native install or selected activation.
+
+**037 — selected ordinary Staff recovery portable witness:** [Exact signed selected-host evidence](docs/transactions/037-SELECTED-STAFF-RECOVERY-WITNESS.md). Existing Windows33 artifacts unchanged; independently compiled C++ client exercises private selected TEST recovery and retained Staff actor/MFA/role. No actual Windows install or production.

@@ -39,9 +39,12 @@ int main(int argc,char** argv){
         auto wire=std::make_shared<account::PinnedWire>(get("origin"),bytes,get("fingerprint"),crypto,true);
         std::int64_t now=0;auto wall=[&]{return now;};auto tick=[](){return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();};
         auto otp=[&]{std::cout<<"ADVANCE"<<std::endl;std::string code;if(!(std::cin>>now>>code))throw std::runtime_error("fixture");return code;};
-        const std::string handle="test-native-staff-recovery",old="Synthetic native Staff original 74!",next="Synthetic native Staff replacement 75!";
+        const bool selected=std::string(argv[2])=="selected";
+        const std::string handle=selected?get("handle"):"test-native-staff-recovery",old=selected?get("old_password"):"Synthetic native Staff original 74!",next=selected?get("new_password"):"Synthetic native Staff replacement 75!";
+        if(selected)require(handle=="test-selected-witness"&&old.starts_with("Synthetic ")&&next.starts_with("Synthetic ")&&old!=next);
         auto login=[&](const std::string& pw,const std::string& code){return account::LocalStaff::login(wire,handle,pw,code,wall,tick);};
         auto a=login(old,otp());
+        if(selected)require(a->profile().actor==get("actor_id")&&a->profile().role=="volunteer");
         if(std::string(argv[2])=="disabled"){
             auto code=otp();denied([&]{a->issue_recovery(old,code);});
             denied([&]{account::LocalStaff::recover(wire,handle,std::string(43,'A'),next,code,wall,tick);});a->verify();a->logout();
