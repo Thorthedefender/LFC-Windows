@@ -110,6 +110,7 @@ LRESULT CALLBACK proc(HWND w,UINT message,WPARAM wp,LPARAM lp){
     return DefWindowProcW(w,message,wp,lp);
 }
 }
+std::vector<unsigned char> select_test_certificate(HWND parent){return pick_certificate(parent);}
 std::shared_ptr<account::Session> connect_account(HWND parent){
     WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=ClassName;
     wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_BTNFACE+1);

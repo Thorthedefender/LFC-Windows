@@ -1,6 +1,6 @@
 # LFC-Windows
 
-Louisiana Furry Convention, LLC **staff-only** native Windows workspace. Development 0.1.0-dev.31 (Round 3 manual pairing candidate): actual x64 Windows EXE cross-build, LFC-owned typed provider clients and native controls, isolated fixture sign-in, scoped operations and encrypted offline device state. No attendee mode, live credentials, production deployment or official signature. The connected Windows x64 development target requires OS Schannel TLS 1.3; physical Windows 11 acceptance remains provisional.
+Louisiana Furry Convention, LLC **staff-only** native Windows workspace. Development 0.1.0-dev.32 (Round 3 invited Staff account and paired workspace candidate): actual x64 Windows EXE cross-build, LFC-owned typed provider clients and native controls, isolated fixture sign-in, scoped operations and encrypted offline device state. No attendee mode, live credentials, production deployment or official signature. The connected Windows x64 development target requires OS Schannel TLS 1.3; physical Windows 11 acceptance remains provisional.
 
 ## Build and validate
 
@@ -93,3 +93,5 @@ Staff native workspace also includes a role-filtered category chooser (All opera
 **031.01 — exact Round 3 account pins:** [Evidence](docs/transactions/031.01-ROUND3_EXACT_PAIRING_PINS.md). Foundation65/Staff33/Reg28/Website30 actual paired short-code and reviewed HR tests passed; rebuilt Windows31 EXE unchanged. Physical acceptance pending.
 
 **032 — exact Staff36/Reg30/Website33 signed gateway:** [Evidence](docs/transactions/032-STAFF36_CONNECTED_PROVIDER_PINS.md). Existing Windows31 x64 and portable hashes unchanged; actual paired current cohort verified, separate native password/MFA UI remains pending.
+
+**Native Staff local accounts (Round 3):** [Windows32 scope and evidence](docs/transactions/033-NATIVE_LOCAL_STAFF_ACCOUNT.md). Home now separates Staff password/authenticator sign-in and paired TEST operations, with reconnect navigation corrected. Direct invited account supports owning role/volunteer shifts and password change/logout only; no HR/Reg/owner bypass.

@@ -1,6 +1,7 @@
 #include "win32/window.hpp"
 #include "win32/fixture_workspace.hpp"
 #include "win32/account_dialog.hpp"
+#include "win32/local_staff_dialog.hpp"
 #include "fixture_update_config.hpp"
 #include <iostream>
 
@@ -10,10 +11,11 @@ int main(int argc,char** argv) {
         if(argc==2&&std::string_view(argv[1])=="--check-update"){std::cout<<lfc_fixture_update_check()<<'\n';return 0;}
         if(argc>2)return 2;
         const std::string_view arg=argc==2?argv[1]:"local";
-        if(arg!="test"&&arg!="local"&&arg!="--diagnostics"&&arg!="--legacy-profile")return 2;
+        if(arg!="test"&&arg!="local"&&arg!="--diagnostics"&&arg!="--legacy-profile"&&arg!="--local-account")return 2;
         lfc::desktop::Application app({arg=="test"?"test":"local"});
         if(arg=="--diagnostics"){std::cout<<app.diagnostics()<<'\n';return 0;}
-        if(arg=="test"||argc==1){
+        if(arg=="--local-account"){lfc::desktop::open_local_staff_account();return 0;}
+        if(arg=="test"){
             try{auto account=lfc::desktop::connect_account(nullptr);if(account){lfc::desktop::Application test({"test"});return lfc::desktop::run_fixture_workspace(test,lfc::desktop::from_account(std::move(account)));}}
             catch(...){MessageBoxW(nullptr,L"Test account connection unavailable. No staff workspace was opened.",L"LFC Staff",MB_OK|MB_ICONERROR);}
         }
@@ -27,6 +29,7 @@ int main(int argc,char** argv) {
         for(;;){
             lfc::desktop::Application local({"local"});
             auto status=lfc::desktop::run_window(local);
+            if(status==11){try{lfc::desktop::open_local_staff_account();}catch(...){MessageBoxW(nullptr,L"Invited Staff account unavailable.",L"LFC Staff",MB_OK|MB_ICONERROR);}continue;}
             if(status!=10)return status;
             try{auto account=lfc::desktop::connect_account(nullptr);if(account){lfc::desktop::Application test({"test"});return lfc::desktop::run_fixture_workspace(test,lfc::desktop::from_account(std::move(account)));}}
             catch(...){MessageBoxW(nullptr,L"Test account connection unavailable. No staff workspace was opened.",L"LFC Staff",MB_OK|MB_ICONERROR);}
