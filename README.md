@@ -95,3 +95,5 @@ Staff native workspace also includes a role-filtered category chooser (All opera
 **032 — exact Staff36/Reg30/Website33 signed gateway:** [Evidence](docs/transactions/032-STAFF36_CONNECTED_PROVIDER_PINS.md). Existing Windows31 x64 and portable hashes unchanged; actual paired current cohort verified, separate native password/MFA UI remains pending.
 
 **Native Staff local accounts (Round 3):** [Windows32 scope and evidence](docs/transactions/033-NATIVE_LOCAL_STAFF_ACCOUNT.md). Home now separates Staff password/authenticator sign-in and paired TEST operations, with reconnect navigation corrected. Direct invited account supports owning role/volunteer shifts and password change/logout only; no HR/Reg/owner bypass.
+
+**034 — exact current gateway metadata:** [Evidence](docs/transactions/034-STAFF37_REG31_WEBSITE36_PINS.md). Windows32 unchanged native and portable artifacts, verified current Staff37/Reg31/Website36 account and paired TLS scope. Physical acceptance remains separate.

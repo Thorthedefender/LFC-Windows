@@ -3,9 +3,9 @@
   "provider_commit": "d57bba659e6f349414e3659c346775a4575e848f",
   "provider_version": "0.1.0-dev.65",
   "reg": {
-    "artifact_sha256": "ef6d6b39f4c373c7c136a0007e4793b250b05b004c7a6f4354f1e22eb406c91d",
-    "source_commit": "7fbb1263d49a0fa1e6779ca6abef9ae635e79d28",
-    "version": "0.1.0-dev.30"
+    "artifact_sha256": "e66a2da3dbc8cfa0880ad54db241789b1c080fdbee873f660ab1cc1a0231d147",
+    "source_commit": "98fc31446c0d009ccd09214dfa4c2d4bb597bbbc",
+    "version": "0.1.0-dev.31"
   },
   "runtime_sha256": "b3e72c21090a9852e17a48b9a8ca8f65694b5616e54a7134ebee353ef0babfe1",
   "schema_version": 1,
@@ -16,14 +16,14 @@
     "src/lfc_foundation/ecosystem/lan_routes.py": "8693d70f31ff49157bf50c1b286865aa5b3f21b97e55abf212668ecf4c3954bc"
   },
   "staff": {
-    "artifact_sha256": "ceddd640162f17752171c68ce95f3a22144e5e0de970d3ea9ebc67448a005b30",
-    "source_commit": "daa0ac88bceeb80f63a0defde0839952d3f9e475",
-    "version": "0.1.0-dev.36"
+    "artifact_sha256": "c603aeecd4aa15263044a796564a23b0b38d6178b24e0a851d27d2f3f2f8d267",
+    "source_commit": "b24f32d2ed02b8134d584cc846327905ced3fa1f",
+    "version": "0.1.0-dev.37"
   },
   "status": "development-only",
   "website": {
-    "artifact_sha256": "46f3aa879bdd9c77c3fe83d38a244b6f7bd677a1fc155e6f40d360871fa97a0f",
-    "source_commit": "ffe8da48db96ea150b9ad388df0dddf97f50651f",
-    "version": "0.1.0-dev.34"
+    "artifact_sha256": "5733b5d6c07a25dd70172bff20006ada884666896dd608fecfe70b4f2e20defe",
+    "source_commit": "7ec159eaae85d73b1d9976035c8ad19c32ecdb94",
+    "version": "0.1.0-dev.36"
   }
 }

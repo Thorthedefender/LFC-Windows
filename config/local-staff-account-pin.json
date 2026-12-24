@@ -3,14 +3,14 @@
   "credential_contract_sha256": "22b9d0c1611a070c1aaaaaeddf06959dce7b155355ac72caeea8f46287a6b2ad",
   "foundation_gateway_sha256": "3ab01201f45a3a6da94810a738d04c2abf66c050821496636f0dc71ac48c3466",
   "foundation_gateway_source": "scripts/native_bench/local_staff_gateway.py",
-  "foundation_host_commit": "a270df3fe08ad6b8f7ec16d2b25fd8d75a31d249",
+  "foundation_host_commit": "e43742e063360dc45482af28379d110452851fca",
   "max_fixture_seconds": 900,
   "persistent_bearer": false,
   "prefix": "/connection/v1/windows-staff/local-account/",
   "production_authorized": false,
   "profile": "synthetic-test",
   "schema_version": 1,
-  "staff_commit": "daa0ac88bceeb80f63a0defde0839952d3f9e475",
-  "staff_sha256": "ceddd640162f17752171c68ce95f3a22144e5e0de970d3ea9ebc67448a005b30",
-  "staff_version": "0.1.0-dev.36"
+  "staff_commit": "b24f32d2ed02b8134d584cc846327905ced3fa1f",
+  "staff_sha256": "c603aeecd4aa15263044a796564a23b0b38d6178b24e0a851d27d2f3f2f8d267",
+  "staff_version": "0.1.0-dev.37"
 }
