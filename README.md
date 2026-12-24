@@ -1,10 +1,10 @@
 # LFC-Windows
 
-Louisiana Furry Convention, LLC **staff-only** native Windows workspace. Development 0.1.0-dev.32 (Round 3 invited Staff account and paired workspace candidate): actual x64 Windows EXE cross-build, LFC-owned typed provider clients and native controls, isolated fixture sign-in, scoped operations and encrypted offline device state. No attendee mode, live credentials, production deployment or official signature. The connected Windows x64 development target requires OS Schannel TLS 1.3; physical Windows 11 acceptance remains provisional.
+Louisiana Furry Convention, LLC **staff-only** native Windows workspace. Development 0.1.0-dev.33 (Round 3 optional invited Staff recovery and paired workspace candidate): actual x64 Windows EXE cross-build, LFC-owned typed provider clients and native controls, isolated fixture sign-in, scoped operations and encrypted offline device state. No attendee mode, live credentials, production deployment or official signature. The connected Windows x64 development target requires OS Schannel TLS 1.3; physical Windows 11 acceptance remains provisional.
 
 ## Build and validate
 
-Use exact signed Foundation dev.18 presentation/build candidate; the separate current account gateway integration uses exact Foundation65, Staff36, Reg30 and Website33. The current signed reviewed gateway smoke requires an independent exact manifest and TEST public key digest (see transaction 032). Presentation packages and proof are pinned in `config/foundation-pin.json`. Windows native build uses verified LLVM-MinGW 20261117 (LLVM 23.1.6, archive digest in `config/windows-cross-toolchain.json`) and the exact Foundation34 static Schannel libcurl build; C++20. Portable tests use g++, libcurl, OpenSSL test-only encryption and ZBar test-only independent QR decode.
+Use exact signed Foundation dev.18 presentation/build candidate; the historical current37 account gateway integration uses exact Foundation65, Staff37, Reg31 and Website36; the optional Staff recovery relay separately pins Staff38. The current signed reviewed gateway smoke requires an independent exact manifest and TEST public key digest (see transaction 032). Presentation packages and proof are pinned in `config/foundation-pin.json`. Windows native build uses verified LLVM-MinGW 20261117 (LLVM 23.1.6, archive digest in `config/windows-cross-toolchain.json`) and the exact Foundation34 static Schannel libcurl build; C++20. Portable tests use g++, libcurl, OpenSSL test-only encryption and ZBar test-only independent QR decode.
 
 ```sh
 python scripts/build.py --candidate /path/to/foundation-candidate --output-dir dist/portable --mode portable
@@ -97,3 +97,5 @@ Staff native workspace also includes a role-filtered category chooser (All opera
 **Native Staff local accounts (Round 3):** [Windows32 scope and evidence](docs/transactions/033-NATIVE_LOCAL_STAFF_ACCOUNT.md). Home now separates Staff password/authenticator sign-in and paired TEST operations, with reconnect navigation corrected. Direct invited account supports owning role/volunteer shifts and password change/logout only; no HR/Reg/owner bypass.
 
 **034 — exact current gateway metadata:** [Evidence](docs/transactions/034-STAFF37_REG31_WEBSITE36_PINS.md). Windows32 unchanged native and portable artifacts, verified current Staff37/Reg31/Website36 account and paired TLS scope. Physical acceptance remains separate.
+
+**035 — Windows Staff recovery:** [Evidence](docs/transactions/035-NATIVE_STAFF_RECOVERY.md). Separate Windows-issued one-use code and existing fresh TOTP; actual local TLS, secure recovery mode, explicit copy and timed clear, and repeated x64 cross-build. No MFA reset, native install or selected activation.

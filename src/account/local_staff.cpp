@@ -44,14 +44,14 @@ bool same(const api::Shift& a,const api::Shift& b){
 LocalStaff::LocalStaff(std::shared_ptr<Wire> wire,Clock wall,Clock tick):
     wire_(std::move(wire)),wall_(std::move(wall)),tick_(std::move(tick)){if(!wire_||!wall_||!tick_)deny();}
 LocalStaff::~LocalStaff(){erase(token_);}
-api::Json LocalStaff::call(std::string_view route,api::Object fields,bool unauth,bool get){
+api::Json LocalStaff::call(std::string_view route,api::Object fields,bool unauth,bool get,bool recovery){
     FieldsWipe cleanup{fields};
     // Avoid extra password/OTP copies in the structured encoder.
     api::Json request{std::move(fields)};
     auto& body_fields=std::get<api::Object>(request.value);FieldsWipe clean_request{body_fields};
     Wipe body{get?std::string{}:api::encode_json(request)};
     if(body.text.size()>4096)deny();
-    Wipe raw{wire_->request(get,std::string(base)+std::string(route),body.text,unauth?std::string_view{}:std::string_view(token_))};
+    Wipe raw{wire_->request(get,std::string(recovery?"/connection/v1/windows-staff/local-recovery/":base)+std::string(route),body.text,unauth?std::string_view{}:std::string_view(token_))};
     return api::parse_json(raw.text);
 }
 void LocalStaff::status(){
@@ -100,6 +100,36 @@ std::shared_ptr<LocalStaff> LocalStaff::login(std::shared_ptr<Wire> wire,std::st
         if(result->profile_.handle!=handle)deny();
         result->verify_locked();return result;
     }catch(...){result->logout();throw;}
+}
+void LocalStaff::recovery_status(){
+    const auto result=call("status",{},true,true,true);const auto& r=result.as<api::Object>();
+    exact(r,{"profile","client","realm","contract_sha256","scope","mfa","mfa_reset","production_authorized"});
+    if(text(r,"profile")!="synthetic-test"||text(r,"client")!="windows-staff"||text(r,"realm")!="staff"||
+       text(r,"contract_sha256")!="973af2af24e53a80f518fb2d9186def4fde897fe1670a1acc8f2c9cd8bc472f0"||
+       text(r,"mfa")!="totp"||boolean(r,"mfa_reset")||boolean(r,"production_authorized"))deny();
+    const auto& scope=r.at("scope").as<api::Object>();exact(scope,{"org","event"});
+    if(id(scope,"org")!=profile_.scope.org||id(scope,"event")!=profile_.scope.event)deny();
+}
+std::string LocalStaff::issue_recovery(std::string current,std::string otp){
+    Wipe p{std::move(current)},m{std::move(otp)};
+    std::lock_guard lock(mutex_);verify_locked();recovery_status();
+    if(!passphrase(p.text)||!code(m.text))deny();
+    api::Object fields;fields.emplace("current_password",api::Json{std::move(p.text)});fields.emplace("otp",api::Json{std::move(m.text)});
+    auto response=call("issue",std::move(fields),false,false,true);auto& r=std::get<api::Object>(response.value);FieldsWipe wipe{r};
+    exact(r,{"client","recovery_code","expires_at_epoch"});
+    auto now=wall_(),expires=number(r,"expires_at_epoch");
+    if(!active_locked()||text(r,"client")!="windows-staff"||!proof_format(text(r,"recovery_code"))||expires<=now||expires-now>86405)deny();
+    return std::move(std::get<std::string>(r.at("recovery_code").value));
+}
+void LocalStaff::recover(std::shared_ptr<Wire> wire,std::string handle,std::string recovery_code,std::string next,std::string otp,Clock wall,Clock tick){
+    Wipe r{std::move(recovery_code)},p{std::move(next)},m{std::move(otp)};
+    std::transform(handle.begin(),handle.end(),handle.begin(),[](unsigned char c){return c>='A'&&c<='Z'?static_cast<char>(c-'A'+'a'):static_cast<char>(c);});
+    if(!match(handle,"test-[a-z0-9][a-z0-9._-]{2,31}")||!proof_format(r.text)||!passphrase(p.text)||!code(m.text))deny();
+    LocalStaff local(std::move(wire),std::move(wall),std::move(tick));local.status();local.recovery_status();
+    api::Object fields;fields.emplace("handle",api::Json{handle});fields.emplace("recovery_code",api::Json{std::move(r.text)});
+    fields.emplace("new_password",api::Json{std::move(p.text)});fields.emplace("otp",api::Json{std::move(m.text)});
+    const auto result=local.call("recover",std::move(fields),true,false,true);const auto& row=result.as<api::Object>();
+    exact(row,{"state","login_required"});if(text(row,"state")!="password-recovered"||!boolean(row,"login_required"))deny();
 }
 bool LocalStaff::active_locked(){
     if(!proof_format(token_))return false;

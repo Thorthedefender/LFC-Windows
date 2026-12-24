@@ -27,7 +27,8 @@ class LocalStaff final {
     std::int64_t wall_last_=0,tick_last_=0,deadline_=0;
     LocalStaff(std::shared_ptr<Wire>,Clock,Clock);
     bool active_locked();
-    api::Json call(std::string_view route,api::Object fields={},bool unauth=false,bool get=false);
+    api::Json call(std::string_view route,api::Object fields={},bool unauth=false,bool get=false,bool recovery=false);
+    void recovery_status();
     void status();
     void accept(api::Object&,bool initial);
     void verify_locked();
@@ -38,6 +39,8 @@ public:
     LocalStaff(const LocalStaff&)=delete;
     LocalStaff& operator=(const LocalStaff&)=delete;
     static std::shared_ptr<LocalStaff> login(std::shared_ptr<Wire>,std::string handle,std::string password,std::string otp,Clock wall,Clock tick);
+    std::string issue_recovery(std::string current,std::string otp);
+    static void recover(std::shared_ptr<Wire>,std::string handle,std::string recovery_code,std::string next,std::string otp,Clock wall,Clock tick);
     bool active();
     LocalStaffProfile profile();
     bool shift_access();
