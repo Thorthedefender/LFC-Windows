@@ -60,6 +60,13 @@ std::string PinnedWire::request(bool get,std::string_view path,std::string_view 
             route=="local-account/console/shifts"||route=="local-account/console/shift-apply"))deny();
         if(body.size()>4096)deny();
     }
+    else if(route.starts_with("local-recovery/")){
+        if(route=="local-recovery/status"){if(!get||!bearer.empty())deny();}
+        else if(route=="local-recovery/issue"){if(get||!proof_format(bearer))deny();}
+        else if(route=="local-recovery/recover"){if(get||!bearer.empty())deny();}
+        else deny();
+        if(body.size()>4096)deny();
+    }
     else if(route=="exchange"){if(get||!bearer.empty())deny();}
     else if(!proof_format(bearer)||!((route=="profile"&&get)||(route=="logout"&&!get)||route.starts_with("provider/windows-")))deny();
     if(get?!body.empty():body.empty()||body.size()>32768)deny();
@@ -85,6 +92,11 @@ std::string PinnedWire::request(bool get,std::string_view path,std::string_view 
     long status=0;char* type=nullptr;
     if(curl_easy_perform(handle.get())!=CURLE_OK||curl_easy_getinfo(handle.get(),CURLINFO_RESPONSE_CODE,&status)!=CURLE_OK||
        curl_easy_getinfo(handle.get(),CURLINFO_CONTENT_TYPE,&type)!=CURLE_OK||status!=200||!type||std::string_view(type)!="application/json"||result.empty()){erase(result);deny();}
+    if(route.starts_with("local-recovery/")){
+        struct curl_header* header=nullptr;
+        if(curl_easy_header(handle.get(),"Cache-Control",0,CURLH_HEADER,-1,&header)!=CURLHE_OK||
+           !header||header->amount!=1||!header->value||std::string_view(header->value)!="no-store"){erase(result);deny();}
+    }
     return result;
 }
 }

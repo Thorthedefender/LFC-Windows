@@ -13,7 +13,7 @@
 namespace lfc::desktop {
 namespace {
 constexpr wchar_t CLASS_NAME[]=L"LFC.Staff.InvitedAccount.v1";
-enum Id {Choose=401,SignIn,Refresh,Apply,Change,SignOut,Close,Select};
+enum Id {Choose=401,SignIn,Refresh,Apply,Change,SignOut,Close,Select,RecoveryMode,Recover,Issue,CopyCode};
 struct Wipe{std::string text;~Wipe(){account::erase(text);}};
 struct Secrets{Wipe first,second,third;};
 std::wstring wide(const std::string& value){
@@ -46,26 +46,40 @@ struct Reply{
     std::shared_ptr<account::LocalStaff> signed_in;
     account::LocalShiftView shifts;
     std::wstring message;
+    std::shared_ptr<Wipe> recovery_code;
     bool returns_login=false;
     bool replace_rows=false;
 };
 struct Dialog {
-    HWND address{},pin{},handle{},password{},otp{},choose{},cert_label{},sign_in{},identity{},list{},refresh{},apply{},current{},next{},repeat{},change_otp{},change{},signout{},status{},close{};
-    std::vector<HWND> login_controls,work_controls;
+    HWND address{},pin{},handle{},password{},otp{},choose{},cert_label{},sign_in{},identity{},list{},refresh{},apply{},current{},next{},repeat{},change_otp{},change{},signout{},status{},close{},recover_password{},recover_repeat{},recover_code{},recover_otp{},code_display{},copy_code{},mode_button{};
+    std::vector<HWND> login_controls,work_controls,signin_fields,recovery_fields;
     std::vector<unsigned char> cert;
     std::shared_ptr<account::LocalStaff> session;
     account::LocalShiftView shifts;
     std::future<Reply> pending;
-    bool busy=false,closing=false,done=false;
+    bool busy=false,closing=false,done=false,recover_mode=false;
+    ULONGLONG code_until=0;
 };
 void show(std::vector<HWND>& controls,bool value){for(auto h:controls)ShowWindow(h,value?SW_SHOW:SW_HIDE);}
 void clear_passwords(Dialog& d){
-    for(auto h:{d.password,d.otp,d.current,d.next,d.repeat,d.change_otp})if(h)SetWindowTextW(h,L"");
+    for(auto h:{d.password,d.otp,d.current,d.next,d.repeat,d.change_otp,d.recover_password,d.recover_repeat,d.recover_code,d.recover_otp})if(h)SetWindowTextW(h,L"");
+}
+void clear_recovery(Dialog& d){
+    if(d.code_display){SetWindowTextW(d.code_display,L"");ShowWindow(d.code_display,SW_HIDE);}
+    if(d.copy_code)ShowWindow(d.copy_code,SW_HIDE);
+    d.code_until=0;
+}
+void mode(Dialog& d,bool recovery){
+    d.recover_mode=recovery;clear_passwords(d);clear_recovery(d);
+    show(d.signin_fields,!recovery);show(d.recovery_fields,recovery);
+    SetWindowTextW(d.mode_button,recovery?L"Back to sign in":L"Recover with Windows Staff code");
 }
 void status(Dialog& d,const wchar_t* message){SetWindowTextW(d.status,message);}
 void enable(Dialog& d,bool value){
     for(auto h:d.login_controls)EnableWindow(h,value);
     for(auto h:d.work_controls)EnableWindow(h,value);
+    for(auto h:d.signin_fields)EnableWindow(h,value);
+    for(auto h:d.recovery_fields)EnableWindow(h,value);
     if(value&&d.session){
         bool allowed=d.session->shift_access();EnableWindow(d.list,allowed);
         EnableWindow(d.apply,allowed&&!d.shifts.limited&&!d.shifts.rows.empty());
@@ -73,10 +87,10 @@ void enable(Dialog& d,bool value){
 }
 void login_view(Dialog& d){
     d.session.reset();d.shifts={};clear_passwords(d);
-    SendMessageW(d.list,LB_RESETCONTENT,0,0);show(d.work_controls,false);show(d.login_controls,true);enable(d,true);
+    SendMessageW(d.list,LB_RESETCONTENT,0,0);show(d.work_controls,false);show(d.login_controls,true);mode(d,false);enable(d,true);
 }
 void work_view(Dialog& d){
-    clear_passwords(d);show(d.login_controls,false);show(d.work_controls,true);
+    clear_passwords(d);show(d.login_controls,false);show(d.signin_fields,false);show(d.recovery_fields,false);show(d.work_controls,true);clear_recovery(d);
     auto profile=d.session->profile();
     auto identity=wide(profile.handle+" • "+profile.role+" • MFA verified (disposable TEST)");
     SetWindowTextW(d.identity,identity.c_str());
@@ -88,7 +102,7 @@ void populate(Dialog& d,account::LocalShiftView result){
     if(!d.shifts.rows.empty())SendMessageW(d.list,LB_SETCURSEL,0,0);
 }
 template<typename F> void launch(Dialog& d,const wchar_t* message,F f){
-    d.busy=true;enable(d,false);status(d,message);
+    clear_recovery(d);d.busy=true;enable(d,false);status(d,message);
     try{d.pending=std::async(std::launch::async,std::move(f));}
     catch(...){d.busy=false;enable(d,true);status(d,L"Request could not be started.");}
 }
@@ -104,7 +118,7 @@ LRESULT CALLBACK proc(HWND w,UINT message,WPARAM wp,LPARAM lp){
             return h;
         };
         constexpr DWORD edit=WS_BORDER|WS_TABSTOP|ES_AUTOHSCROLL, secret=edit|ES_PASSWORD;
-        auto* l=&d->login_controls;auto* v=&d->work_controls;
+        auto* l=&d->login_controls;auto* v=&d->work_controls;auto* si=&d->signin_fields;auto* re=&d->recovery_fields;
         add(L"STATIC",L"LFC Staff • Invited training account",0,18,12,720,24);
         add(L"STATIC",L"TEST only. Enrollment is local to the disposable bench; never use real passwords or MFA.",0,18,40,720,25);
         add(L"STATIC",L"Private HTTPS address",0,18,78,720,20,0,l);
@@ -115,11 +129,21 @@ LRESULT CALLBACK proc(HWND w,UINT message,WPARAM wp,LPARAM lp){
         d->pin=add(L"EDIT",L"",edit,18,211,720,27,0,l);
         add(L"STATIC",L"Invited test login (test-name)",0,18,250,720,20,0,l);
         d->handle=add(L"EDIT",L"",edit,18,273,720,27,0,l);
-        add(L"STATIC",L"Synthetic passphrase (15+ characters)",0,18,312,720,20,0,l);
-        d->password=add(L"EDIT",L"",secret,18,335,720,27,0,l);
-        add(L"STATIC",L"Current six-digit authenticator code",0,18,373,720,20,0,l);
-        d->otp=add(L"EDIT",L"",secret|ES_NUMBER,18,396,250,27,0,l);
-        d->sign_in=add(L"BUTTON",L"Sign in securely",WS_TABSTOP|BS_DEFPUSHBUTTON,18,444,180,35,SignIn,l);
+        add(L"STATIC",L"Synthetic passphrase (15+ characters)",0,18,312,720,20,0,si);
+        d->password=add(L"EDIT",L"",secret,18,335,720,27,0,si);
+        add(L"STATIC",L"Current six-digit authenticator code",0,18,373,720,20,0,si);
+        d->otp=add(L"EDIT",L"",secret|ES_NUMBER,18,396,250,27,0,si);
+        d->sign_in=add(L"BUTTON",L"Sign in securely",WS_TABSTOP|BS_DEFPUSHBUTTON,18,444,180,35,SignIn,si);
+        add(L"STATIC",L"Saved Windows Staff recovery code",0,18,307,720,20,0,re);
+        d->recover_code=add(L"EDIT",L"",secret,18,329,720,27,0,re);
+        add(L"STATIC",L"New passphrase",0,18,365,340,20,0,re);
+        d->recover_password=add(L"EDIT",L"",secret,18,387,343,27,0,re);
+        add(L"STATIC",L"Repeat new passphrase",0,380,365,340,20,0,re);
+        d->recover_repeat=add(L"EDIT",L"",secret,380,387,358,27,0,re);
+        add(L"STATIC",L"Fresh existing authenticator code (MFA retained)",0,18,423,720,20,0,re);
+        d->recover_otp=add(L"EDIT",L"",secret|ES_NUMBER,18,445,220,27,0,re);
+        add(L"BUTTON",L"Recover password",WS_TABSTOP,250,445,180,30,Recover,re);
+        d->mode_button=add(L"BUTTON",L"Recover with Windows Staff code",WS_TABSTOP,18,486,320,32,RecoveryMode,l);
 
         d->identity=add(L"STATIC",L"",0,18,78,720,26,0,v);
         d->refresh=add(L"BUTTON",L"Refresh account / shifts",WS_TABSTOP,18,110,220,33,Refresh,v);
@@ -136,13 +160,16 @@ LRESULT CALLBACK proc(HWND w,UINT message,WPARAM wp,LPARAM lp){
         add(L"STATIC",L"Fresh six-digit authenticator code",0,380,418,358,20,0,v);
         d->change_otp=add(L"EDIT",L"",secret|ES_NUMBER,380,440,210,27,0,v);
         d->change=add(L"BUTTON",L"Change password",WS_TABSTOP,380,478,180,33,Change,v);
-        d->status=add(L"STATIC",L"Enroll a synthetic training account on the bench first. No account credentials are saved.",0,18,530,720,58);
-        d->close=add(L"BUTTON",L"Close / back",WS_TABSTOP,18,596,150,34,Close);
-        if(!d->status||!d->close||std::find(l->begin(),l->end(),nullptr)!=l->end()||std::find(v->begin(),v->end(),nullptr)!=v->end())return -1;
-        for(auto h:{d->password,d->current,d->next,d->repeat})SendMessageW(h,EM_SETLIMITTEXT,256,0);
-        for(auto h:{d->otp,d->change_otp})SendMessageW(h,EM_SETLIMITTEXT,6,0);
+        add(L"BUTTON",L"Generate recovery code",WS_TABSTOP,18,478,250,33,Issue,v);
+        d->code_display=add(L"EDIT",L"",edit|ES_READONLY,18,517,510,27,0,v);
+        d->copy_code=add(L"BUTTON",L"Copy displayed code",WS_TABSTOP,535,517,202,27,CopyCode,v);
+        d->status=add(L"STATIC",L"Enroll a synthetic training account on the bench first. No account credentials are saved.",0,18,558,720,58);
+        d->close=add(L"BUTTON",L"Close / back",WS_TABSTOP,18,620,150,34,Close);
+        if(!d->status||!d->close||std::find(l->begin(),l->end(),nullptr)!=l->end()||std::find(v->begin(),v->end(),nullptr)!=v->end()||std::find(si->begin(),si->end(),nullptr)!=si->end()||std::find(re->begin(),re->end(),nullptr)!=re->end())return -1;
+        for(auto h:{d->password,d->current,d->next,d->repeat,d->recover_password,d->recover_repeat})SendMessageW(h,EM_SETLIMITTEXT,256,0);
+        for(auto h:{d->otp,d->change_otp,d->recover_otp})SendMessageW(h,EM_SETLIMITTEXT,6,0);
         SendMessageW(d->address,EM_SETLIMITTEXT,30,0);SendMessageW(d->pin,EM_SETLIMITTEXT,64,0);SendMessageW(d->handle,EM_SETLIMITTEXT,37,0);
-        show(d->work_controls,false);SetFocus(d->address);SetTimer(w,1,100,nullptr);
+        SendMessageW(d->recover_code,EM_SETLIMITTEXT,43,0);show(d->work_controls,false);mode(*d,false);SetFocus(d->address);SetTimer(w,1,100,nullptr);
         (void)SetWindowDisplayAffinity(w,0x00000011);return 0;
     }
     if(message==WM_COMMAND){
@@ -154,7 +181,42 @@ LRESULT CALLBACK proc(HWND w,UINT message,WPARAM wp,LPARAM lp){
             catch(...){d->cert.clear();SetWindowTextW(d->cert_label,L"Certificate denied.");}
             return 0;
         }
-        if(cmd==SignIn&&!d->session){
+        if(cmd==RecoveryMode&&!d->session){mode(*d,!d->recover_mode);return 0;}
+        if(cmd==CopyCode&&d->code_until&&GetTickCount64()<d->code_until){
+            SendMessageW(d->code_display,EM_SETSEL,0,-1);SendMessageW(d->code_display,WM_COPY,0,0);
+            status(*d,L"Copied by request. Keep this one-use code privately; clear your clipboard when finished.");return 0;
+        }
+        if(cmd==Recover&&!d->session&&d->recover_mode){
+            try{
+                if(d->cert.empty())throw std::runtime_error("Certificate required");
+                auto endpoint=read_edit(d->address,30),hash=read_edit(d->pin,64),handle=read_edit(d->handle,37);
+                Wipe saved{read_edit(d->recover_code,43)},next{read_edit(d->recover_password,256)},repeat{read_edit(d->recover_repeat,256)},otp{read_edit(d->recover_otp,6)};
+                clear_passwords(*d);
+                if(next.text!=repeat.text||next.text.size()<15||otp.text.size()!=6||!account::proof_format(saved.text)){status(*d,L"Enter the Windows-issued code, matching new passphrases and fresh existing MFA.");return 0;}
+                bench::CngProfile crypto;auto wire=std::make_shared<account::PinnedWire>(endpoint,d->cert,hash,crypto);
+                auto secret=std::make_shared<Secrets>();secret->first.text=std::move(saved.text);secret->second.text=std::move(next.text);secret->third.text=std::move(otp.text);
+                launch(*d,L"Recovering the verified Staff account…",[wire,handle=std::move(handle),secret]()mutable{
+                    Reply r;r.returns_login=true;
+                    try{account::LocalStaff::recover(wire,handle,std::move(secret->first.text),std::move(secret->second.text),std::move(secret->third.text),bench::wall_seconds,bench::monotonic_millis);
+                        r.message=L"Recovered. Sign in with new password and next authenticator code.";}
+                    catch(...){r.message=L"Recovery not confirmed. Verify the applicable passphrase before trying another code.";}
+                    return r;});
+            }catch(...){clear_passwords(*d);status(*d,L"Check private server, certificate, handle and recovery inputs.");}
+            return 0;
+        }
+        if(cmd==Issue&&d->session){
+            try{
+                Wipe current{read_edit(d->current,256)},otp{read_edit(d->change_otp,6)};clear_passwords(*d);clear_recovery(*d);
+                auto active=d->session;auto secret=std::make_shared<Secrets>();secret->first.text=std::move(current.text);secret->second.text=std::move(otp.text);
+                launch(*d,L"Requesting a one-use code…",[active,secret]()mutable{
+                    Reply r;
+                    try{r.recovery_code=std::make_shared<Wipe>();r.recovery_code->text=active->issue_recovery(std::move(secret->first.text),std::move(secret->second.text));r.message=L"Code works once for up to 24 hours with existing MFA. Display clears after one minute.";}
+                    catch(...){r.recovery_code.reset();r.message=L"Recovery unavailable or unconfirmed. Verify current passphrase and fresh authenticator.";}
+                    return r;});
+            }catch(...){clear_passwords(*d);status(*d,L"Current passphrase and fresh authenticator required in the account fields.");}
+            return 0;
+        }
+        if(cmd==SignIn&&!d->session&&!d->recover_mode){
             try{
                 if(d->cert.empty())throw std::runtime_error("Certificate required");
                 auto endpoint=read_edit(d->address,30),hash=read_edit(d->pin,64),handle=read_edit(d->handle,37);
@@ -224,6 +286,7 @@ LRESULT CALLBACK proc(HWND w,UINT message,WPARAM wp,LPARAM lp){
         }
     }
     if(message==WM_TIMER){
+        if(d->code_until&&GetTickCount64()>=d->code_until)clear_recovery(*d);
         if(d->busy&&d->pending.valid()&&d->pending.wait_for(std::chrono::seconds(0))==std::future_status::ready){
             try{
                 auto reply=d->pending.get();d->busy=false;
@@ -235,18 +298,25 @@ LRESULT CALLBACK proc(HWND w,UINT message,WPARAM wp,LPARAM lp){
                     if(IsWindowVisible(d->sign_in))work_view(*d);
                     if(reply.replace_rows)populate(*d,std::move(reply.shifts));
                 }
+                if(reply.recovery_code&&!reply.recovery_code->text.empty()&&d->session&&GetForegroundWindow()==w){
+                    auto value=wide(reply.recovery_code->text);SetWindowTextW(d->code_display,value.c_str());
+                    SecureZeroMemory(value.data(),value.size()*sizeof(wchar_t));
+                    account::erase(reply.recovery_code->text);ShowWindow(d->code_display,SW_SHOW);ShowWindow(d->copy_code,SW_SHOW);d->code_until=GetTickCount64()+60000;
+                }else if(reply.recovery_code){reply.message=L"Code not shown because the window lost focus. Generate a replacement when ready.";}
                 enable(*d,true);status(*d,reply.message.c_str());
             }catch(...){if(d->session)d->session->logout();login_view(*d);status(*d,L"Staff account unavailable. Sign in again.");}
         }else if(!d->busy&&d->session&&!d->session->active()){login_view(*d);status(*d,L"Session expired. Sign in again.");}
         return 0;
     }
+    if(message==WM_ACTIVATE&&LOWORD(wp)==WA_INACTIVE){clear_recovery(*d);return 0;}
     if(message==WM_CLOSE){
+        clear_recovery(*d);
         clear_passwords(*d);
         if(d->busy){d->closing=true;status(*d,L"Closing after the bounded request.");return 0;}
         if(d->session){d->closing=true;auto active=d->session;launch(*d,L"Closing local Staff account…",[active]{active->logout();return Reply{};});return 0;}
         DestroyWindow(w);return 0;
     }
-    if(message==WM_DESTROY){KillTimer(w,1);clear_passwords(*d);d->done=true;return 0;}
+    if(message==WM_DESTROY){KillTimer(w,1);clear_recovery(*d);clear_passwords(*d);d->done=true;return 0;}
     return DefWindowProcW(w,message,wp,lp);
 }
 }
@@ -256,7 +326,7 @@ void open_local_staff_account(HWND parent){
     if(!RegisterClassW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)throw std::runtime_error("Staff account window unavailable");
     Dialog d;
     HWND window=CreateWindowExW(WS_EX_DLGMODALFRAME,CLASS_NAME,L"LFC Staff • invited account",WS_CAPTION|WS_SYSMENU,
-        CW_USEDEFAULT,CW_USEDEFAULT,774,685,parent,nullptr,wc.hInstance,&d);
+        CW_USEDEFAULT,CW_USEDEFAULT,774,715,parent,nullptr,wc.hInstance,&d);
     if(!window)throw std::runtime_error("Staff account window unavailable");
     if(parent)EnableWindow(parent,FALSE);
     ShowWindow(window,SW_SHOW);SetForegroundWindow(window);MSG msg{};int result=1;
