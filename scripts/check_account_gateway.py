@@ -19,7 +19,7 @@ def main(foundation,staff,reg,compiler,website=None,candidate=None,android_jar=N
     reviewed=(reviewed_release,reviewed_key,expected_manifest,expected_key)
     if any(value is not None for value in reviewed) and not all(value is not None for value in reviewed):
         raise ValueError("Exact reviewed release/key and independent digests required")
-    if PIN["staff"]["version"]=="0.1.0-dev.36" and reviewed_release is None:
+    if PIN["staff"]["version"]=="0.1.0-dev.37" and reviewed_release is None:
         raise ValueError("Current exact provider cohort requires a signed reviewed test release")
     if reviewed_release is not None and (website is None or candidate is None or manual_foundation is not None):
         raise ValueError("Reviewed current cohort requires exact Website/Foundation and separate native self-test")
