@@ -51,7 +51,16 @@ PinnedWire::PinnedWire(std::string origin,std::span<const unsigned char> certifi
 std::string PinnedWire::request(bool get,std::string_view path,std::string_view body,std::string_view bearer){
     if(!path.starts_with(root)||path.size()>1024||path.find_first_not_of("/abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")!=std::string_view::npos)deny();
     auto route=path.substr(root.size());
-    if(route=="exchange"){if(get||!bearer.empty())deny();}
+    const bool local=route.starts_with("local-account/");
+    if(local){
+        if(route=="local-account/status"){if(!get||!bearer.empty())deny();}
+        else if(route=="local-account/login"){if(get||!bearer.empty())deny();}
+        else if(get||!proof_format(bearer)||!(route=="local-account/account"||route=="local-account/logout"||
+            route=="local-account/change-password"||route=="local-account/console/session-info"||
+            route=="local-account/console/shifts"||route=="local-account/console/shift-apply"))deny();
+        if(body.size()>4096)deny();
+    }
+    else if(route=="exchange"){if(get||!bearer.empty())deny();}
     else if(!proof_format(bearer)||!((route=="profile"&&get)||(route=="logout"&&!get)||route.starts_with("provider/windows-")))deny();
     if(get?!body.empty():body.empty()||body.size()>32768)deny();
     static Global global;

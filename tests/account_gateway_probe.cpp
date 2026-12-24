@@ -14,9 +14,10 @@
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <source_location>
 using namespace lfc;
 namespace {
-void require(bool value){if(!value)throw std::runtime_error("Probe validation failed");}
+void require(bool value,const std::source_location& at=std::source_location::current()){if(!value)throw std::runtime_error("Probe validation failed at line "+std::to_string(at.line()));}
 template<class F>void denied(F f){try{f();}catch(const std::exception&){return;}throw std::runtime_error("Expected account request denial");}
 std::string file(const std::string& path){std::ifstream stream(path,std::ios::binary);if(!stream)throw std::runtime_error("Probe file unavailable");std::string data{std::istreambuf_iterator<char>(stream),{}};if(data.empty()||data.size()>16384)throw std::runtime_error("Probe file size");return data;}
 std::string sha(std::span<const unsigned char> bytes,bool hex){
@@ -167,5 +168,12 @@ int main(int argc,char** argv){
         require(session->logout()&&!session->active());denied([&]{console.post(route+"/console/session-info","{}",account::bound_proof);});
         std::cout<<"Actual Windows portable TLS pairing, independent trust mismatch, scoped console/logistics, single use and logout passed.\n";
         return 0;
+    }catch(const std::exception& e){
+        std::string message=e.what();
+        // Only fixed local validation diagnostics, never connection values.
+        if(message.starts_with("Probe validation failed at line ")||message=="Staff session expiry denied"||
+           message=="Verified staff account request denied or unavailable"||message=="Verified account TLS request denied or unavailable")
+            std::cerr<<message<<'\n';
+        std::cerr<<"Windows gateway probe failed; no credential output.\n";return 1;
     }catch(...){std::cerr<<"Windows gateway probe failed; no credential output.\n";return 1;}
 }

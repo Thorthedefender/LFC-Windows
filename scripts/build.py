@@ -12,6 +12,7 @@ from consume_pin import parse_pin,verify_pin
 from update_fixture import cpp_source
 from update_source_pin import verify_update_sources
 from bench_source_pin import verify_bench_sources
+from local_staff_source_pin import verify_local_staff_pin
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -21,9 +22,10 @@ def compile_build(candidate,out,mode,compiler=None,test_update=None,curl=None):
     artifacts=verify_pin(candidate.absolute(),pin)
     verify_update_sources(ROOT)
     verify_bench_sources(ROOT,curl if mode=="windows" else None)
+    verify_local_staff_pin(ROOT)
     if mode=="windows" and curl is None:raise ValueError("Exact verified static Schannel curl directory required")
     out=out.absolute();out.mkdir(parents=True,exist_ok=True)
-    target=out/("lfc-windows-0.1.0-dev.31.exe" if mode=="windows" else "lfc-windows-portable-0.1.0-dev.31")
+    target=out/("lfc-windows-0.1.0-dev.32.exe" if mode=="windows" else "lfc-windows-portable-0.1.0-dev.32")
     if target.exists():raise ValueError("Use empty output directory")
     with tempfile.TemporaryDirectory(prefix="lfc-windows-build-") as temp:
         work=Path(temp);header=work/"foundation/presentation.hpp";header.parent.mkdir()
@@ -45,7 +47,7 @@ def compile_build(candidate,out,mode,compiler=None,test_update=None,curl=None):
             qr=json.loads((ROOT/"config/qr-encoder-pin.json").read_text())
             for name,digest in qr["files"].items():
                 if hashlib.sha256((ROOT/"third_party/nayuki"/name).read_bytes()).hexdigest()!=digest:raise ValueError("QR encoder pin mismatch")
-        if mode=="windows":sources.extend(str(ROOT/f) for f in ("src/win32/window.cpp","src/win32/account_dialog.cpp","src/account/session.cpp","src/account/tls.cpp","src/win32/secure_transport.cpp","src/win32/credential_vault.cpp","src/win32/desk_vault.cpp","src/api/json.cpp","src/api/session.cpp","src/api/session_controller.cpp","src/api/transport_common.cpp","src/api/console.cpp","src/api/operations.cpp","src/api/desk.cpp","src/api/desk_workspace.cpp","src/api/program.cpp","src/api/program_workspace.cpp","src/api/workboard_workspace.cpp","src/api/shift_workspace.cpp","src/api/hr_workspace.cpp","src/api/hr_identity_workspace.cpp","src/api/attendance_workspace.cpp","src/api/department_workspace.cpp","src/api/role_workspace.cpp","src/api/finance.cpp","src/api/safety.cpp","src/api/workspace_actions.cpp","src/offline/gateway.cpp","src/offline/queue.cpp","src/offline/file_storage.cpp","src/win32/dpapi_crypto.cpp","src/win32/fixture_workspace.cpp","src/hardware/badge.cpp","src/win32/badge_printer.cpp","third_party/nayuki/qrcodegen.cpp"))
+        if mode=="windows":sources.extend(str(ROOT/f) for f in ("src/win32/window.cpp","src/win32/account_dialog.cpp","src/win32/local_staff_dialog.cpp","src/account/local_staff.cpp","src/account/session.cpp","src/account/tls.cpp","src/win32/secure_transport.cpp","src/win32/credential_vault.cpp","src/win32/desk_vault.cpp","src/api/json.cpp","src/api/session.cpp","src/api/session_controller.cpp","src/api/transport_common.cpp","src/api/console.cpp","src/api/operations.cpp","src/api/desk.cpp","src/api/desk_workspace.cpp","src/api/program.cpp","src/api/program_workspace.cpp","src/api/workboard_workspace.cpp","src/api/shift_workspace.cpp","src/api/hr_workspace.cpp","src/api/hr_identity_workspace.cpp","src/api/attendance_workspace.cpp","src/api/department_workspace.cpp","src/api/role_workspace.cpp","src/api/finance.cpp","src/api/safety.cpp","src/api/workspace_actions.cpp","src/offline/gateway.cpp","src/offline/queue.cpp","src/offline/file_storage.cpp","src/win32/dpapi_crypto.cpp","src/win32/fixture_workspace.cpp","src/hardware/badge.cpp","src/win32/badge_printer.cpp","third_party/nayuki/qrcodegen.cpp"))
         if mode=="portable":
             if test_update is not None:raise ValueError("Portable requires runtime fixture")
             compiler=compiler or shutil.which("g++")
