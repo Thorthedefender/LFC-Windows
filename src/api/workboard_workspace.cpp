@@ -21,9 +21,22 @@ bool valid_text(std::string_view s,std::size_t max,bool multiline){
 bool has(const std::vector<TargetChoice>& rows,std::string_view value){return std::any_of(rows.begin(),rows.end(),[&](auto& r){return r.value==value;});}
 std::string describe(const Dashboard& view){
     std::string out=view.truncated?"Limited owning operational view; mutations disabled.\r\n":"Current owning operational view.\r\n";
-    out+="\r\nTASKS\r\n";for(auto& task:view.tasks)out+=label(task)+"\r\n";
+    out+="\r\nTASKS (counts describe returned rows only)\r\n";
+    // Display grouping only: do not change the owning snapshot or choices.
+    auto group=[&](std::string_view title,auto include){
+        auto count=std::count_if(view.tasks.begin(),view.tasks.end(),include);
+        out+=std::string(title)+" ("+std::to_string(count)+" shown)\r\n";
+        for(const auto& task:view.tasks)if(include(task))
+            out+=label(task)+" ["+task.id+"]\r\n";
+    };
+    group("In progress",[](const Task& t){return t.state=="in-progress";});
+    group("Assigned",[](const Task& t){return t.state=="assigned";});
+    group("History",[](const Task& t){return t.state=="completed"||t.state=="cancelled";});
+    if(view.tasks.empty())out+="No tasks in this view.\r\n";
     out+="\r\nANNOUNCEMENTS\r\n";for(auto& notice:view.announcements)out+=notice.title+"\r\n"+notice.body+"\r\n";
+    if(view.announcements.empty())out+="No announcements in this view.\r\n";
     out+="\r\nINVENTORY\r\n";for(auto& stock:view.inventory)out+=stock.name+" / "+std::to_string(stock.available)+" of "+std::to_string(stock.total)+" available\r\n";
+    if(view.inventory.empty())out+="No inventory in this view.\r\n";
     return out;
 }
 }
