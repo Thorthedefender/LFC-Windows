@@ -4,7 +4,7 @@
 namespace lfc::api {
 namespace {
 constexpr std::string_view read="shifts",apply="shift-apply",assign="shift-assign";
-std::string name(const Shift& row){return row.name+" / "+row.starts+" to "+row.ends+" UTC / capacity "+std::to_string(row.capacity);}
+std::string name(const Shift& row){return row.name+" / "+row.starts+" to "+row.ends+" UTC / capacity "+std::to_string(row.capacity)+" / department "+row.department+" / shift "+row.id;}
 std::string name(const Member& row){return row.role+" / membership "+row.id;}
 bool equal(const Shift& a,const Shift& b){return a.id==b.id&&a.department==b.department&&a.name==b.name&&a.starts==b.starts&&a.ends==b.ends&&a.capacity==b.capacity;}
 bool equal(const Member& a,const Member& b){return a.id==b.id&&a.role==b.role&&a.state==b.state&&a.actor==b.actor;}
@@ -24,6 +24,8 @@ std::string ShiftWorkspace::load(std::string_view cmd,std::string_view proof,con
     clear();if(cmd!=read||!context_.active(clock())||!context_.hints.contains("staff.shift.read"))throw std::runtime_error("Scoped shift view denied");
     shifts_=provider_.shifts(proof);limited_=shifts_.size()>100;
     if(limited_)shifts_.resize(100);
+    // Keep the same returned subset; order only the retained rows for review.
+    std::sort(shifts_.begin(),shifts_.end(),[](const Shift& a,const Shift& b){return a.starts==b.starts?a.id<b.id:a.starts<b.starts;});
     if(context_.hints.contains("staff.shift.manage")&&context_.hints.contains("staff.membership.read")){
         try{members_=provider_.members(proof);member_limited_=members_.size()>100;member_available_=!member_limited_;if(member_limited_)members_.resize(100);}
         catch(...){members_.clear();member_available_=false;}
@@ -31,7 +33,14 @@ std::string ShiftWorkspace::load(std::string_view cmd,std::string_view proof,con
     if(!context_.active(clock())){clear();throw std::runtime_error("Session expired");}
     until_=std::min(context_.expires,clock()+30);loaded_=true;
     std::string out=limited_?"Limited current shift projection; actions disabled.\r\n":"Current scoped shifts.\r\n";
-    for(auto& row:shifts_)out+=name(row)+"\r\n";
+    out+="Shifts shown: "+std::to_string(shifts_.size())+"\r\n";
+    if(shifts_.empty())out+="No accessible shifts.\r\n";
+    std::string day;
+    for(const auto& row:shifts_){
+        auto next=row.starts.substr(0,10);
+        if(next!=day){day=next;out+="\r\n"+day+" (UTC)\r\n";}
+        out+=name(row)+"\r\n";
+    }
     out+="\r\nListed capacity is the maximum, not open places. Owning provider verifies capacity and overlap.\r\n";
     if(context_.hints.contains("staff.shift.manage")){
         if(!member_available_)out+="Complete current authorized staff membership list unavailable; assignment disabled.\r\n";
