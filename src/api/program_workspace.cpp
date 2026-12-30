@@ -26,11 +26,25 @@ std::string room(const ProgramView& p,std::string_view id){
 std::string describe(const ProgramView& p){
     std::string out=p.truncated?"Limited owning program projection (more rows exist).\r\n":"Current scoped program projection.\r\n";
     out+="\r\nROOMS ("+std::to_string(p.rooms.size())+")\r\n";
-    for(auto& r:p.rooms)out+=r.name+" / capacity "+std::to_string(r.capacity)+"\r\n";
+    if(p.rooms.empty())out+="No rooms in this projection.\r\n";
+    for(auto& r:p.rooms)out+=r.name+" / capacity "+std::to_string(r.capacity)+"\r\nRoom ref: "+r.id+"\r\n";
     out+="\r\nAPPLICATIONS ("+std::to_string(p.applications.size())+")\r\n";
-    for(auto& a:p.applications)out+=a.title+" / "+a.state+" / "+std::to_string(a.minutes)+" min\r\n";
+    if(p.applications.empty())out+="No panel applications in this projection.\r\n";
+    for(auto& a:p.applications)out+=a.title+" / "+a.state+" / "+std::to_string(a.minutes)+" min\r\nApplication ref: "+a.id+"\r\n";
     out+="\r\nSCHEDULE ("+std::to_string(p.items.size())+")\r\n";
-    for(auto& i:p.items)out+=title(p,i.application)+" / "+room(p,i.room)+" / "+i.state+" / revision "+std::to_string(i.revision)+"\r\n"+i.starts+" to "+i.ends+" UTC\r\n";
+    if(p.items.empty())out+="No scheduled items in this projection.\r\n";
+    // Sort a display-only copy; retain the owning snapshot and command choices unchanged.
+    auto ordered=p.items;
+    std::sort(ordered.begin(),ordered.end(),[](const auto& a,const auto& b){
+        return a.starts==b.starts?a.id<b.id:a.starts<b.starts;
+    });
+    std::string day;
+    for(const auto& i:ordered){
+        auto utc_day=i.starts.substr(0,10);
+        if(utc_day!=day){day=utc_day;out+="\r\n"+day+" (UTC)\r\n";}
+        out+=title(p,i.application)+" / "+room(p,i.room)+" / "+i.state+" / revision "+std::to_string(i.revision)+"\r\n"+
+             i.starts+" to "+i.ends+" UTC\r\nItem ref: "+i.id+"\r\nApplication ref: "+i.application+"\r\nRoom ref: "+i.room+"\r\n";
+    }
     return out;
 }
 std::string describe(const VendorView& v){
