@@ -2,7 +2,6 @@
 #include "program.hpp"
 #include <algorithm>
 #include <regex>
-#include <map>
 #include <stdexcept>
 namespace lfc::api {
 namespace {
@@ -13,8 +12,8 @@ std::string id(const Object& o,const char* k){auto s=str(o,k);static const std::
 std::int64_t num(const Object& o,const char* k){auto n=o.at(k).as<std::int64_t>();if(n<0||n>9007199254740991LL)throw std::runtime_error("Invalid HR integer");return n;}
 std::string digest(const Object& o){auto s=str(o,"review");if(s.size()!=64||s.find_first_not_of("0123456789abcdef")!=std::string::npos)throw std::runtime_error("Invalid HR review");return s;}
 const Array& rows(const Object& o,const char* k){const auto& a=o.at(k).as<Array>();if(a.size()>100)throw std::runtime_error("Oversized HR projection");return a;}
-std::string member(const Object& o){return label(o,"display_name")+" / "+label(o,"role")+" / "+str(o,"state");}
-std::string request(const Object& o){return label(o,"member")+" / "+label(o,"shift_name")+" / "+label(o,"department")+" / "+str(o,"starts_at")+" to "+str(o,"ends_at")+" UTC / "+std::to_string(num(o,"assigned"))+" of "+std::to_string(num(o,"capacity"))+(o.at("can_approve").as<bool>()?" / approval eligible":" / rejection only");}
+std::string member(const Object& o){return label(o,"display_name")+" / "+label(o,"role")+" / "+str(o,"state")+" / membership "+id(o,"membership_id");}
+std::string request(const Object& o){return label(o,"member")+" / "+label(o,"role")+" / "+label(o,"shift_name")+" / "+label(o,"department")+" / "+str(o,"starts_at")+" to "+str(o,"ends_at")+" UTC / "+std::to_string(num(o,"assigned"))+" of "+std::to_string(num(o,"capacity"))+(o.at("can_approve").as<bool>()?" / approval eligible":" / rejection only")+" / shift "+id(o,"shift_id")+" / request "+id(o,"request_id");}
 bool manager(const Context& c){return c.hints.contains("staff.shift.manage")&&c.hints.contains("staff.membership.read");}
 void validate(const Object& o){
     exact(o,{"limited","personnel","departments","pending"});o.at("limited").as<bool>();
@@ -37,12 +36,31 @@ bool HrWorkspace::fresh(std::int64_t now)const{return !roster_.empty()&&manager(
 std::string HrWorkspace::load(std::string_view proof,const std::function<std::int64_t()>& clock){
     clear();if(!manager(context_)||!context_.active(clock()))throw std::runtime_error("HR denied");
     auto data=provider_.invoke(context_.scope,"hr-roster",{},proof).as<Object>();validate(data);
-    if(!context_.active(clock()))throw std::runtime_error("HR session expired");
-    until_=std::min(context_.expires,clock()+30);roster_=std::move(data);
+    auto observed=clock();
+    if(!context_.active(observed))throw std::runtime_error("HR session expired");
+    // Sort only the returned bounded subset; the owning provider is responsible
+    // for review eligibility and completeness.
+    auto& pending=std::get<Array>(data.at("pending").value);
+    std::sort(pending.begin(),pending.end(),[](const Json& left,const Json& right){
+        const auto& a=left.as<Object>();const auto& b=right.as<Object>();
+        auto start_a=str(a,"starts_at"),start_b=str(b,"starts_at");
+        return start_a==start_b?id(a,"request_id")<id(b,"request_id"):start_a<start_b;
+    });
+    until_=std::min(context_.expires,observed+30);roster_=std::move(data);
     std::string out=roster_.at("limited").as<bool>()?"Limited HR roster; writes disabled.\r\n":"Current scoped HR roster.\r\n";
-    out+="\r\nDepartments\r\n";for(auto& j:rows(roster_,"departments"))out+=label(j.as<Object>(),"name")+"\r\n";
-    out+="\r\nPersonnel\r\n";for(auto& j:rows(roster_,"personnel"))out+=member(j.as<Object>())+"\r\n";
-    out+="\r\nPending volunteer requests\r\n";for(auto& j:rows(roster_,"pending"))out+=request(j.as<Object>())+"\r\n";
+    out+="\r\nDepartments ("+std::to_string(rows(roster_,"departments").size())+")\r\n";
+    for(auto& j:rows(roster_,"departments"))out+=label(j.as<Object>(),"name")+" / department "+id(j.as<Object>(),"id")+"\r\n";
+    out+="\r\nPersonnel ("+std::to_string(rows(roster_,"personnel").size())+")\r\n";
+    for(auto& j:rows(roster_,"personnel"))out+=member(j.as<Object>())+"\r\n";
+    const auto& requests=rows(roster_,"pending");
+    out+="\r\nPending volunteer requests ("+std::to_string(requests.size())+")\r\n";
+    if(requests.empty())out+="No pending volunteer requests in this projection.\r\n";
+    std::string day;
+    for(auto& j:requests){
+        const auto& r=j.as<Object>();auto next=str(r,"starts_at").substr(0,10);
+        if(day!=next){day=next;out+=day+" (UTC)\r\n";}
+        out+=request(r)+"\r\n";
+    }
     return out;
 }
 const Object& HrWorkspace::selected(std::string_view cmd,std::string_view target)const{
@@ -53,8 +71,6 @@ const Object& HrWorkspace::selected(std::string_view cmd,std::string_view target
 std::vector<TargetChoice> HrWorkspace::choices(std::string_view cmd,std::int64_t now)const{
     std::vector<TargetChoice> out;if(!selection_command(cmd)||!fresh(now)||roster_.at("limited").as<bool>())return out;
     bool pending=cmd=="hr-shift-review";for(auto& j:rows(roster_,pending?"pending":"personnel")){auto& r=j.as<Object>();if(pending||str(r,"state")=="active")out.push_back({str(r,pending?"request_id":"membership_id"),pending?request(r):member(r)});}
-    std::map<std::string,std::size_t> counts;for(auto& row:out)++counts[row.label];
-    for(auto& row:out)if(counts[row.label]>1)row.label+=" / ref "+row.value;
     return out;
 }
 std::string HrWorkspace::revision(std::string_view cmd,std::string_view target,std::int64_t now)const{
