@@ -4,11 +4,11 @@
 
 namespace lfc::api {
 bool canonical_program_time(std::string_view);
-struct ProgramRoom {std::string id,name;std::int64_t capacity;};
-struct PanelApplication {std::string id,title,state;std::int64_t minutes;};
-struct ProgramItem {std::string id,application,room,starts,ends,state;std::int64_t revision;};
+struct ProgramRoom {std::string id,name;std::int64_t capacity;bool operator==(const ProgramRoom&)const=default;};
+struct PanelApplication {std::string id,title,state;std::int64_t minutes;bool operator==(const PanelApplication&)const=default;};
+struct ProgramItem {std::string id,application,room,starts,ends,state;std::int64_t revision;bool operator==(const ProgramItem&)const=default;};
 struct ProgramView {std::vector<ProgramRoom> rooms;std::vector<PanelApplication> applications;std::vector<ProgramItem> items;bool truncated;};
-struct VendorApplication {std::string id,name,kind,review_state;std::optional<std::string> allocation;std::optional<std::int64_t> fee;};
+struct VendorApplication {std::string id,name,kind,review_state;std::optional<std::string> allocation;std::optional<std::int64_t> fee;bool operator==(const VendorApplication&)const=default;};
 struct VendorView {std::vector<VendorApplication> applications;bool truncated;};
 class ProgramVendor {
     ConsoleClient& client_;

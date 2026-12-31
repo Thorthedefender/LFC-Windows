@@ -64,6 +64,28 @@ std::string describe(const VendorView& v){
     for(auto& a:v.applications){out+=a.name+" / "+a.kind+" / review "+a.review_state+" / "+a.allocation.value_or("not allocated")+"\r\nApplication ref: "+a.id+"\r\n";if(a.fee)out+=fee(*a.fee)+"\r\n";}
     return out;
 }
+template<class T> const T* find_row(const std::vector<T>& rows,std::string_view id){
+    auto row=std::find_if(rows.begin(),rows.end(),[&](const T& r){return r.id==id;});return row==rows.end()?nullptr:&*row;
+}
+template<class T> bool same_row(const std::vector<T>& before,const std::vector<T>& after,std::string_view id){
+    const auto* a=find_row(before,id);const auto* b=find_row(after,id);return a&&b&&*a==*b;
+}
+bool same_selected_program(const ProgramView& before,const ProgramView& after,std::string_view cmd,const Object& fields){
+    if(before.truncated||after.truncated)return false;
+    if(cmd=="panel-review"||cmd=="panel-schedule"){
+        const auto& application=fields.at("application").as<std::string>();
+        if(!same_row(before.applications,after.applications,application))return false;
+        if(cmd=="panel-review")return true;
+        const auto& selected_room=fields.at("room").as<std::string>();
+        const auto& new_item=fields.at("item_id").as<std::string>();
+        return same_row(before.rooms,after.rooms,selected_room)&&
+            std::none_of(after.items.begin(),after.items.end(),[&](const auto& i){return i.application==application||i.id==new_item;});
+    }
+    const auto& item_id=fields.at("item_id").as<std::string>();
+    const auto* item=find_row(before.items,item_id);
+    return item&&same_row(before.items,after.items,item_id)&&same_row(before.rooms,after.rooms,item->room)&&
+        same_row(before.applications,after.applications,item->application);
+}
 const ProgramChoice& by_value(const std::vector<ProgramChoice>& choices,std::string_view value){
     auto row=std::find_if(choices.begin(),choices.end(),[&](const auto& c){return c.value==value;});if(row==choices.end())throw std::runtime_error("Select a registered current target");return *row;
 }
@@ -188,8 +210,22 @@ std::string ProgramWorkspace::execute(WorkspaceActions& ui,const WorkspaceAction
     if(WorkboardWorkspace::selection_command(a.command)){if(!workboard_)throw std::runtime_error("Workboard unavailable");return workboard_->execute(a,fields,proof.staff,clock);}
     std::vector<std::string> values;for(auto& f:a.fields){const auto& v=fields.at(f.name);values.push_back(f.kind==InputKind::text?v.as<std::string>():encode_json(v));}
     auto expected=prepare(a,values,clock());if(encode_json(Json{expected})!=encode_json(Json{fields}))throw std::runtime_error("Exact reviewed operation required");
-    // Every attempted mutation invalidates its observed projection, including uncertain results.
+    // Consume the local observation before another owning read. Do not renew
+    // the original confirmation deadline or dispatch against changed facts.
+    const auto until=panel(a.command)?program_until_:vendor_until_;
+    auto prior_program=std::move(program_);auto prior_vendors=std::move(vendors_);
     clear();
+    bool unchanged=false;
+    if(panel(a.command)&&prior_program){
+        auto current=provider_.program(proof.staff);
+        unchanged=same_selected_program(*prior_program,current,a.command,expected);
+    }else if(vendor(a.command)&&prior_vendors){
+        auto current=provider_.vendors(proof.staff);
+        unchanged=!prior_vendors->truncated&&!current.truncated&&same_row(prior_vendors->applications,current.applications,expected.at("application").as<std::string>());
+    }
+    const auto now=clock();
+    if(!unchanged||!context_.active(now)||now>=until)throw std::runtime_error("Reviewed target changed or expired; refresh and review again");
+    // The owning provider still rechecks scope, state, and write eligibility.
     return present(ui.invoke(a,expected,proof));
 }
 }
