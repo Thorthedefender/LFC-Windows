@@ -1,4 +1,5 @@
 #include "fixture_workspace.hpp"
+#include "../account/workspace_exit.hpp"
 #include "secure_transport.hpp"
 #include "bench_transport.hpp"
 #include <limits>
@@ -93,6 +94,7 @@ struct State {
     std::vector<std::size_t> visible;
     std::vector<std::string> categories;
     std::future<std::string> pending;
+    WorkspaceExit workspace_exit;int exit_code=0;
     bool busy=false,close_pending=false,active=true,offline_only=false,update_read=false,signing_in=false;
     explicit State(Application& a,FixtureConfig f):app(a),cfg(std::move(f)),console_transport(transport(cfg,"console",cfg.console_origin)),logistics_transport(transport(cfg,"logistics",cfg.logistics_origin)),console(*console_transport,fixture_console_contract),ui(console,*logistics_transport,cfg.scope),session(*console_transport,app.workspace()){base_elapsed_ms=std::max<std::int64_t>(0,std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()-cfg.created_ms);}
     bool bench_active()const{return cfg.account_session?cfg.account_session->active():!cfg.bench_session||cfg.bench_session->active(bench::wall_seconds(),bench::monotonic_millis());}
@@ -338,11 +340,12 @@ void enable_controls(State& s,bool enabled){
     if(s.cfg.account_session){for(HWND control:{s.staff_edit,s.reg_edit,s.sign_in,s.offline_button,s.update_button,s.stage_button})EnableWindow(control,FALSE);}
     if(enabled){EnableWindow(s.category,s.session.context()&&s.categories.size()>1);EnableWindow(s.run,selected(s).has_value());EnableWindow(s.newid,selected(s).has_value());configure_desk_controls(s);configure_program_controls(s);}
 }
-void end_account(HWND window,State& s){
-    s.clear();s.busy=true;s.close_pending=true;enable_controls(s,false);
+void end_account(HWND window,State& s,bool return_to_signin=false){
+    if(return_to_signin)s.workspace_exit.request_signout();else s.workspace_exit.request_close();
+    signout(s);s.busy=true;s.close_pending=true;enable_controls(s,false);
     result(s,"Signing out of the account and clearing protected access…");
     try{s.pending=std::async(std::launch::async,[session=s.cfg.account_session]{return session->logout()?std::string("Signed out"):std::string("Local access cleared; server expiry remains bounded");});}
-    catch(...){s.cfg.account_session->logout();DestroyWindow(window);}
+    catch(...){s.exit_code=s.workspace_exit.complete(s.cfg.account_session->logout());DestroyWindow(window);}
 }
 void refresh_program_targets(State& s){
     if(s.busy||!s.program||!s.session.current(s.now())||!s.bench_active()||!ProgramWorkspace::selection_command(command(s)))return;
@@ -517,7 +520,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         if(s->busy&&s->pending.valid()&&s->pending.wait_for(std::chrono::seconds(0))==std::future_status::ready){
             auto status=s->pending.get();struct StatusWipe{std::string& s;~StatusWipe(){wipe(s);}} status_wipe{status};s->busy=false;
             bool receipt=status.starts_with("One-time invitation: ");bool receipt_allowed=s->receipt_allowed;s->receipt_allowed=false;
-            if(s->close_pending){DestroyWindow(w);return 0;}
+            if(s->close_pending){s->exit_code=s->workspace_exit.complete(status=="Signed out");DestroyWindow(w);return 0;}
             if(!s->bench_active()){s->signing_in=false;signout(*s);enable_controls(*s,false);result(*s,"Test connection expired. Reconnect with a fresh account code or signed profile.");return 0;}
             if(s->signing_in){s->signing_in=false;if(!s->session.current(s->now())){if(s->cfg.account_session){end_account(w,*s);return 0;}signout(*s);}else{list_categories(*s);list(*s);show_fields(*s);}
                 enable_controls(*s,true);if(s->active)result(*s,status);return 0;}
@@ -530,12 +533,12 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         else if(!s->busy&&s->program_visible&&s->program&&!s->program->fresh(command(*s),s->now())){s->program->expire(s->now());configure_program_controls(*s);result(*s,"Owning projection expired. Refresh before any further management operation.");}
         else if(!s->busy&&s->print&&s->now()>=s->print_until){s->clear_print();configure_desk_controls(*s);result(*s,"Print confirmation window ended. Attendee can refresh their own badge.");}
         }return 0;
-    case WM_CLOSE:if(s&&s->busy){s->close_pending=true;result(*s,"Closing after the owning provider operation returns.");return 0;}if(s&&s->cfg.account_session){end_account(w,*s);return 0;}break;
+    case WM_CLOSE:if(s&&s->busy){s->workspace_exit.request_close();s->close_pending=true;result(*s,"Closing after the owning provider operation returns.");return 0;}if(s&&s->cfg.account_session){end_account(w,*s);return 0;}break;
     case WM_COMMAND:if(!s||s->busy)break;try{
         if(!s->bench_active()){signout(*s);enable_controls(*s,false);result(*s,"Test connection expired. Reconnect with a fresh account code or signed profile.");return 0;}
         switch(LOWORD(wp)){
         case 203:sign_in(*s);return 0;
-        case 204:if(s->cfg.account_session){end_account(w,*s);return 0;}signout(*s);return 0;
+        case 204:if(s->cfg.account_session){end_account(w,*s,true);return 0;}signout(*s);return 0;
         case 206:if(s->cfg.account_session)return 0;signout(*s);s->offline_only=true;list_categories(*s);list(*s);show_fields(*s);result(*s,"Offline recovery only. Enter prior synthetic actor/device IDs and recover the DPAPI-protected cache. No new lease, data read, admission confirmation or reconciliation without fresh online authorization.");return 0;
         case 207:case 208:{
             if(s->cfg.account_session)return 0;
@@ -605,7 +608,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
             return 0;
         }
     }catch(...){result(*s,"Test operation unavailable.");return 0;}break;
-    case WM_DESTROY:if(s){KillTimer(w,1);s->clear();s->app.close();}PostQuitMessage(0);return 0;
+    case WM_DESTROY:if(s){KillTimer(w,1);s->clear();s->app.close();}PostQuitMessage(s?s->exit_code:0);return 0;
     }
     return DefWindowProcW(w,msg,wp,lp);
 }
@@ -647,10 +650,10 @@ int run_fixture_workspace(Application& app,FixtureConfig config){
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     State state(app,std::move(config));auto instance=GetModuleHandleW(nullptr);
     WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.hInstance=instance;wc.lpszClassName=L"LFCFixtureWorkspace";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hbrBackground=reinterpret_cast<HBRUSH>(static_cast<INT_PTR>(COLOR_WINDOW+1));
-    if(!RegisterClassW(&wc))return 2;
+    if(!RegisterClassW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return 2;
     HWND w=CreateWindowExW(WS_EX_CONTROLPARENT,wc.lpszClassName,L"LFC Staff Test Workspace",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,840,780,nullptr,nullptr,instance,&state);
     if(!w)return 2;
     ShowWindow(w,SW_SHOW);UpdateWindow(w);MSG m{};
-    for(;;){BOOL ok=GetMessageW(&m,nullptr,0,0);if(ok<=0)return ok==0?0:2;if(!IsDialogMessageW(w,&m)){TranslateMessage(&m);DispatchMessageW(&m);}}
+    for(;;){BOOL ok=GetMessageW(&m,nullptr,0,0);if(ok<=0)return ok==0?static_cast<int>(m.wParam):2;if(!IsDialogMessageW(w,&m)){TranslateMessage(&m);DispatchMessageW(&m);}}
 }
 }

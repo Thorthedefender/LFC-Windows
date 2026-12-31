@@ -1,4 +1,5 @@
 #include "../src/account/session.hpp"
+#include "../src/account/workspace_exit.hpp"
 #include "../src/api/json.hpp"
 #include <cassert>
 #include <iostream>
@@ -74,7 +75,16 @@ int main(){
     tick+=1000;wall++;assert(s->fixture_clock()==start+1);
     tick--;assert(!s->active());tick+=1000;assert(!s->active());
     denied([&]{c.post(base+"/console/session-info","{}",account::bound_proof);});
-    wall=start;tick=1000;s=pair(w);w->fail_logout=true;assert(!s->logout()&&!s->active()&&w->logout_calls==1);
+    wall=start;tick=1000;s=pair(w);w->fail_logout=true;
+    desktop::WorkspaceExit signout;signout.request_signout();
+    assert(signout.complete(s->logout())==13&&!s->active()&&w->logout_calls==1);
+    account::Transport previous(s,"console");
+    denied([&]{previous.post(base+"/console/session-info","{}",account::bound_proof);});
+    w=std::make_shared<Fake>();s=pair(w);
+    account::Transport next(s,"console");next.post(base+"/console/session-info","{}",account::bound_proof);
+    assert(signout.complete(s->logout())==12&&!s->active()&&w->logout_calls==1);
+    denied([&]{next.post(base+"/console/session-info","{}",account::bound_proof);});
+    denied([&]{previous.post(base+"/console/session-info","{}",account::bound_proof);});
     w=std::make_shared<Fake>();s=pair(w);wall+=1600;assert(!s->active());wall=start;tick=1000;
     w=std::make_shared<Fake>();s=pair(w);tick+=900000;assert(!s->active());tick=1000;
     for(auto mutate:{+[](Fake& f){f.realm="attendee";},+[](Fake& f){f.aud="lfc-connector-android-staff";},

@@ -2,8 +2,21 @@
 #include "win32/fixture_workspace.hpp"
 #include "win32/account_dialog.hpp"
 #include "win32/local_staff_dialog.hpp"
+#include "account/workspace_exit.hpp"
 #include "fixture_update_config.hpp"
 #include <iostream>
+
+namespace {
+// Called only after the old workspace and account session have been destroyed.
+bool show_account_exit(int status) {
+    if(!lfc::desktop::return_to_launcher(status))return false;
+    MessageBoxW(nullptr,status==12
+        ?L"Signed out. Pair a new test account to continue."
+        :L"Local access cleared. Server logout unconfirmed; bounded expiry still applies. Pair a new test account to continue.",
+        L"LFC Staff",MB_OK|(status==12?MB_ICONINFORMATION:MB_ICONWARNING));
+    return true;
+}
+}
 
 int main(int argc,char** argv) {
     try {
@@ -16,7 +29,7 @@ int main(int argc,char** argv) {
         if(arg=="--diagnostics"){std::cout<<app.diagnostics()<<'\n';return 0;}
         if(arg=="--local-account"){lfc::desktop::open_local_staff_account();return 0;}
         if(arg=="test"){
-            try{auto account=lfc::desktop::connect_account(nullptr);if(account){lfc::desktop::Application test({"test"});return lfc::desktop::run_fixture_workspace(test,lfc::desktop::from_account(std::move(account)));}}
+            try{auto account=lfc::desktop::connect_account(nullptr);if(account){lfc::desktop::Application test({"test"});auto status=lfc::desktop::run_fixture_workspace(test,lfc::desktop::from_account(std::move(account)));if(!show_account_exit(status))return status;}}
             catch(...){MessageBoxW(nullptr,L"Test account connection unavailable. No staff workspace was opened.",L"LFC Staff",MB_OK|MB_ICONERROR);}
         }
         if(arg=="--legacy-profile"){
@@ -31,7 +44,7 @@ int main(int argc,char** argv) {
             auto status=lfc::desktop::run_window(local);
             if(status==11){try{lfc::desktop::open_local_staff_account();}catch(...){MessageBoxW(nullptr,L"Invited Staff account unavailable.",L"LFC Staff",MB_OK|MB_ICONERROR);}continue;}
             if(status!=10)return status;
-            try{auto account=lfc::desktop::connect_account(nullptr);if(account){lfc::desktop::Application test({"test"});return lfc::desktop::run_fixture_workspace(test,lfc::desktop::from_account(std::move(account)));}}
+            try{auto account=lfc::desktop::connect_account(nullptr);if(account){lfc::desktop::Application test({"test"});auto status=lfc::desktop::run_fixture_workspace(test,lfc::desktop::from_account(std::move(account)));if(!show_account_exit(status))return status;}}
             catch(...){MessageBoxW(nullptr,L"Test account connection unavailable. No staff workspace was opened.",L"LFC Staff",MB_OK|MB_ICONERROR);}
         }
     }catch(...){return 2;}
