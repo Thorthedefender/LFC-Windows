@@ -40,6 +40,14 @@ std::string HrWorkspace::load(std::string_view proof,const std::function<std::in
     if(!context_.active(observed))throw std::runtime_error("HR session expired");
     // Sort only the returned bounded subset; the owning provider is responsible
     // for review eligibility and completeness.
+    auto& personnel=std::get<Array>(data.at("personnel").value);
+    auto rank=[](const Object& r){auto state=str(r,"state");return state=="active"?0:state=="pending"?1:2;};
+    std::sort(personnel.begin(),personnel.end(),[&](const Json& left,const Json& right){
+        const auto& a=left.as<Object>();const auto& b=right.as<Object>();
+        if(rank(a)!=rank(b))return rank(a)<rank(b);
+        auto name_a=str(a,"display_name"),name_b=str(b,"display_name");
+        return name_a==name_b?id(a,"membership_id")<id(b,"membership_id"):name_a<name_b;
+    });
     auto& pending=std::get<Array>(data.at("pending").value);
     std::sort(pending.begin(),pending.end(),[](const Json& left,const Json& right){
         const auto& a=left.as<Object>();const auto& b=right.as<Object>();
@@ -51,7 +59,14 @@ std::string HrWorkspace::load(std::string_view proof,const std::function<std::in
     out+="\r\nDepartments ("+std::to_string(rows(roster_,"departments").size())+")\r\n";
     for(auto& j:rows(roster_,"departments"))out+=label(j.as<Object>(),"name")+" / department "+id(j.as<Object>(),"id")+"\r\n";
     out+="\r\nPersonnel ("+std::to_string(rows(roster_,"personnel").size())+")\r\n";
-    for(auto& j:rows(roster_,"personnel"))out+=member(j.as<Object>())+"\r\n";
+    if(roster_.at("limited").as<bool>())out+="Returned personnel only; counts are not event totals.\r\n";
+    const auto& people=rows(roster_,"personnel");
+    auto group=[&](std::string_view state,std::string_view title){
+        auto count=std::count_if(people.begin(),people.end(),[&](const Json& j){return str(j.as<Object>(),"state")==state;});
+        out+=std::string(title)+" ("+std::to_string(count)+")\r\n";
+        for(auto& j:people)if(str(j.as<Object>(),"state")==state)out+=member(j.as<Object>())+"\r\n";
+    };
+    group("active","Active personnel");group("pending","Pending memberships");group("offboarded","Offboarded personnel");
     const auto& requests=rows(roster_,"pending");
     out+="\r\nPending volunteer requests ("+std::to_string(requests.size())+")\r\n";
     if(requests.empty())out+="No pending volunteer requests in this projection.\r\n";
