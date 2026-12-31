@@ -30,6 +30,15 @@ std::string describe(const ProgramView& p){
     for(auto& r:p.rooms)out+=r.name+" / capacity "+std::to_string(r.capacity)+"\r\nRoom ref: "+r.id+"\r\n";
     out+="\r\nAPPLICATIONS ("+std::to_string(p.applications.size())+")\r\n";
     if(p.applications.empty())out+="No panel applications in this projection.\r\n";
+    if(p.truncated)out+="Scheduling coverage incomplete; no scheduling choices from this projection.\r\n";
+    else{
+        auto pending=std::count_if(p.applications.begin(),p.applications.end(),[](const auto& a){return a.state=="pending";});
+        auto unscheduled=std::count_if(p.applications.begin(),p.applications.end(),[&](const auto& a){
+            return a.state=="approved"&&std::none_of(p.items.begin(),p.items.end(),[&](const auto& i){return i.application==a.id;});
+        });
+        out+="Pending reviews: "+std::to_string(pending)+"\r\nApproved with no existing program item: "+std::to_string(unscheduled)+
+             "\r\nOwning provider rechecks scheduling eligibility.\r\n";
+    }
     for(auto& a:p.applications)out+=a.title+" / "+a.state+" / "+std::to_string(a.minutes)+" min\r\nApplication ref: "+a.id+"\r\n";
     out+="\r\nSCHEDULE ("+std::to_string(p.items.size())+")\r\n";
     if(p.items.empty())out+="No scheduled items in this projection.\r\n";
@@ -50,7 +59,9 @@ std::string describe(const ProgramView& p){
 std::string describe(const VendorView& v){
     std::string out=v.truncated?"Limited owning vendor projection (more rows exist).\r\n":"Current scoped vendor projection.\r\n";
     out+="\r\nAPPLICATIONS ("+std::to_string(v.applications.size())+")\r\n";
-    for(auto& a:v.applications){out+=a.name+" / "+a.kind+" / review "+a.review_state+" / "+a.allocation.value_or("not allocated")+"\r\n";if(a.fee)out+=fee(*a.fee)+"\r\n";}
+    if(v.applications.empty())out+="No vendor applications in this projection.\r\n";
+    if(v.truncated)out+="Vendor coverage incomplete; no management choices from this projection.\r\n";
+    for(auto& a:v.applications){out+=a.name+" / "+a.kind+" / review "+a.review_state+" / "+a.allocation.value_or("not allocated")+"\r\nApplication ref: "+a.id+"\r\n";if(a.fee)out+=fee(*a.fee)+"\r\n";}
     return out;
 }
 const ProgramChoice& by_value(const std::vector<ProgramChoice>& choices,std::string_view value){
@@ -104,19 +115,20 @@ std::vector<ProgramChoice> ProgramWorkspace::choices(std::string_view c,std::siz
     std::vector<ProgramChoice> out;if(!pick_field(c,i)||!fresh(c,now))return out;
     if(panel(c)){
         const auto& p=*program_;if(p.truncated)return out;
-        if(c=="panel-schedule"&&i==2){for(auto& r:p.rooms)out.push_back({r.id,r.name+" / capacity "+std::to_string(r.capacity)});}
+        if(c=="panel-schedule"&&i==2){for(auto& r:p.rooms)out.push_back({r.id,r.name+" / capacity "+std::to_string(r.capacity)+" / Room ref: "+r.id});}
         else if(c=="panel-review"||c=="panel-schedule"){
             for(auto& a:p.applications){
                 bool eligible=c=="panel-review"?a.state=="pending":a.state=="approved"&&std::none_of(p.items.begin(),p.items.end(),[&](auto& item){return item.application==a.id;});
-                if(eligible)out.push_back({a.id,a.title+" / "+a.state+" / "+std::to_string(a.minutes)+" min"});
+                if(eligible)out.push_back({a.id,a.title+" / "+a.state+" / "+std::to_string(a.minutes)+" min / Application ref: "+a.id});
             }
         }else for(auto& item:p.items){
             bool eligible=c=="panel-publish"?item.state=="scheduled":item.state=="scheduled"||item.state=="published";
-            if(eligible)out.push_back({item.id,title(p,item.application)+" / "+room(p,item.room)+" / "+item.state+" / rev "+std::to_string(item.revision)});
+            if(eligible)out.push_back({item.id,title(p,item.application)+" / "+room(p,item.room)+" / "+item.state+" / rev "+std::to_string(item.revision)+" / "+item.starts+" to "+item.ends+" UTC / Item ref: "+item.id+" / Room ref: "+item.room});
         }
     }else if(!vendors_->truncated)for(auto& a:vendors_->applications){
         bool eligible=c=="vendor-review"?a.review_state=="pending":c=="vendor-publish"?a.review_state=="approved"&&a.allocation=="allocated"&&a.fee&&*a.fee==0:c=="vendor-cancel"?a.allocation=="allocated"||a.allocation=="published":(a.allocation=="allocated"||a.allocation=="published")&&a.fee&&*a.fee>0;
-        if(eligible)out.push_back({a.id,a.name+" / "+a.review_state+" / "+a.allocation.value_or("not allocated")});
+        if(eligible)out.push_back({a.id,a.name+" / "+a.review_state+" / "+a.allocation.value_or("not allocated")+
+            (a.fee?" / "+fee(*a.fee):"")+" / Application ref: "+a.id});
     }
     return out;
 }
