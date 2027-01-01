@@ -163,6 +163,26 @@ Json WorkspaceActions::invoke(const WorkspaceAction& a,const Object& fields,Desk
         body.erase("resource_id");body.erase("operation_id");
         return console_.desk(scope_,a.command.substr(5),resource,body,op,p.staff,p.reg);
     }
+    if(a.command=="panel-review"||a.command=="vendor-review"){
+        if(fields.size()!=2)throw std::invalid_argument("Invalid review fields");
+        const auto& ref=fields.at("application").as<std::string>();
+        bool approve=fields.at("approve").as<bool>();
+        if(!canonical_reference(ref))throw std::invalid_argument("Invalid review reference");
+        const bool vendor=a.command=="vendor-review";
+        auto reply=console_.invoke(scope_,a.command,fields,p.staff);
+        const auto& result=reply.as<Object>();
+        if(result.size()!=1||!result.contains("state"))throw std::runtime_error("Invalid owning review receipt");
+        const auto& state=result.at("state").as<std::string>();
+        if(state!="approved"&&state!="rejected"&&state!="unavailable"&&!(vendor&&state=="full"))
+            throw std::runtime_error("Invalid owning review state");
+        std::string note;
+        if(state=="unavailable"||state=="full")note="No new decision confirmed. ";
+        else if((state=="approved")!=approve)note="Recorded owning decision differs from requested decision. ";
+        else note="Recorded owning decision. ";
+        note+=(vendor?"Review is not payment or public booth confirmation. ":"Review is not a scheduled panel. ");
+        note+="Refresh owning application list and compare this exact reference if a reply is lost.";
+        return Json{Object{{"application_reference",Json{ref}},{"requested_approval",Json{approve}},{"state",Json{state}},{"note",Json{note}}}};
+    }
     if(a.command=="panel-apply"||a.command=="vendor-apply"){
         // Keep exact application identity with the owning result. The
         // returned state is not a panel schedule, booth or payment receipt.
