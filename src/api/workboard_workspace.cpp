@@ -33,9 +33,9 @@ std::string describe(const Dashboard& view){
     group("Assigned",[](const Task& t){return t.state=="assigned";});
     group("History",[](const Task& t){return t.state=="completed"||t.state=="cancelled";});
     if(view.tasks.empty())out+="No tasks in this view.\r\n";
-    out+="\r\nANNOUNCEMENTS\r\n";for(auto& notice:view.announcements)out+=notice.title+"\r\n"+notice.body+"\r\n";
+    out+="\r\nANNOUNCEMENTS\r\n";for(auto& notice:view.announcements)out+=notice.title+" ["+notice.id+"]\r\n"+notice.body+"\r\n";
     if(view.announcements.empty())out+="No announcements in this view.\r\n";
-    out+="\r\nINVENTORY\r\n";for(auto& stock:view.inventory)out+=stock.name+" / "+std::to_string(stock.available)+" of "+std::to_string(stock.total)+" available\r\n";
+    out+="\r\nINVENTORY\r\n";for(auto& stock:view.inventory)out+=stock.name+" / "+std::to_string(stock.available)+" of "+std::to_string(stock.total)+" available ["+stock.id+"]\r\n";
     if(view.inventory.empty())out+="No inventory in this view.\r\n";
     return out;
 }
@@ -75,9 +75,9 @@ std::vector<TargetChoice> WorkboardWorkspace::transitions(const Task& row)const{
 }
 std::vector<TargetChoice> WorkboardWorkspace::choices(std::string_view c,std::size_t i,std::int64_t now,std::string_view selected)const{
     std::vector<TargetChoice> out;if(!pick_field(c,i)||!fresh(c,now)||snapshot_->truncated)return out;
-    if(c==advance&&i==0){for(auto& row:snapshot_->tasks)if(!transitions(row).empty())out.push_back({row.id,label(row)});}
+    if(c==advance&&i==0){for(auto& row:snapshot_->tasks)if(!transitions(row).empty())out.push_back({row.id,label(row)+" ["+row.id+"]"});}
     else if(c==advance&&i==2&&!selected.empty()){out=transitions(task(selected));}
-    else if(c==retract){for(auto& row:snapshot_->announcements)out.push_back({row.id,row.title});}
+    else if(c==retract){for(auto& row:snapshot_->announcements)out.push_back({row.id,row.title+" ["+row.id+"]"});}
     return out;
 }
 std::string WorkboardWorkspace::revision(std::string_view selected,std::int64_t now)const{
