@@ -125,6 +125,27 @@ Json WorkspaceActions::invoke(const WorkspaceAction& a,const Object& fields,Desk
         body.erase("resource_id");body.erase("operation_id");
         return console_.desk(scope_,a.command.substr(5),resource,body,op,p.staff,p.reg);
     }
+    if(a.command=="panel-apply"||a.command=="vendor-apply"){
+        // Keep exact application identity with the owning result. The
+        // returned state is not a panel schedule, booth or payment receipt.
+        auto valid_reference=[](std::string_view v){
+            if(v.size()!=36||v[14]!='4'||std::string_view("89ab").find(v[19])==std::string_view::npos)return false;
+            for(std::size_t i=0;i<v.size();++i)if((i==8||i==13||i==18||i==23)?v[i]!='-':std::string_view("0123456789abcdef").find(v[i])==std::string_view::npos)return false;
+            return true;
+        };
+        const auto& reference=fields.at("application").as<std::string>();
+        const bool panel=a.command=="panel-apply";
+        if(!valid_reference(reference)||(!panel&&!valid_reference(fields.at("pool").as<std::string>())))throw std::invalid_argument("Invalid application reference");
+        auto reply=console_.invoke(scope_,a.command,fields,p.staff,a.reg?p.reg:std::string_view{});
+        const auto& result=reply.as<Object>();
+        if(result.size()!=1||!result.contains("state"))throw std::runtime_error("Invalid owning application receipt");
+        const auto& state=result.at("state").as<std::string>();
+        if(state!="pending"&&state!="approved"&&state!="rejected"&&state!="conflict"&&state!="unavailable")throw std::runtime_error("Invalid owning application state");
+        std::string note=panel?"Approval is not a scheduled panel.":"Approval is not a payment or booth confirmation.";
+        if(state=="conflict"||state=="unavailable")note="No new submission confirmed. "+note;
+        note+=" Save the reference and exact details; reuse them to reconcile a lost response.";
+        return Json{Object{{"application_reference",Json{reference}},{"state",Json{state}},{"note",Json{note}}}};
+    }
     return console_.invoke(scope_,a.command,fields,p.staff,a.reg?p.reg:std::string_view{});
 }
 }
