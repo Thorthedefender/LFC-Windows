@@ -446,7 +446,11 @@ void run(State& s){
                 if(idx>=actions().size())return run_offline(s,idx-actions().size(),values);
                 const auto& a=actions()[idx];auto fields=parse_fields(a,values);DeskProof proofs{s.staff,s.reg};
                 return present(s.ui.invoke(a,fields,proofs));
-            }catch(...){return "Owning provider denied or unavailable. No success inferred; check scope and preserve operation ID for reconciliation.";}
+            }catch(...){
+                if(idx<actions().size()&&actions()[idx].command=="desk:refund-request")
+                    return "No owning refund state confirmed. Retain the exact request reference, payment reference, submitted amount and operation ID; do not create a replacement request blindly.";
+                return "Owning provider denied or unavailable. No success inferred; check scope and preserve operation ID for reconciliation.";
+            }
         });
     }catch(...){for(auto& value:values)wipe(value);s.busy=false;enable_controls(s,true);result(s,"Invalid or unavailable fixture operation.");}
 }

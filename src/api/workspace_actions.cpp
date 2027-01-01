@@ -6,6 +6,11 @@ namespace {
 using K=InputKind;
 InputField t(const char* n){return {n,K::text};}InputField i(const char* n){return {n,K::integer};}
 InputField b(const char* n){return {n,K::boolean};}InputField s(const char* n){return {n,K::secret};}
+bool canonical_reference(std::string_view v){
+    if(v.size()!=36||v[14]!='4'||std::string_view("89ab").find(v[19])==std::string_view::npos)return false;
+    for(std::size_t i=0;i<v.size();++i)if((i==8||i==13||i==18||i==23)?v[i]!='-':std::string_view("0123456789abcdef").find(v[i])==std::string_view::npos)return false;
+    return true;
+}
 }
 const std::vector<WorkspaceAction>& actions(){
     static const std::vector<WorkspaceAction> registry={
@@ -120,6 +125,39 @@ Json WorkspaceActions::invoke(const WorkspaceAction& a,const Object& fields,Desk
         return parse_json(a.command=="logistics:dashboard"?logistics_.get(route,p.staff):logistics_.post(route,encode_json(Json{fields}),p.staff));
     }
     if(a.command=="privacy-queue")return console_.desk(scope_,"privacy-queue",scope_.event,{},fields.at("operation_id").as<std::string>(),p.staff,p.reg);
+    if(a.command=="desk:refund-request"){
+        // Existing TEST request only. Keep both the owning resource identity
+        // and transport operation identity; repeating them cannot imply approval.
+        if(fields.size()!=4)throw std::invalid_argument("Invalid refund request fields");
+        const auto& resource=fields.at("resource_id").as<std::string>();
+        const auto& payment=fields.at("payment_id").as<std::string>();
+        const auto& operation=fields.at("operation_id").as<std::string>();
+        auto amount=fields.at("amount_minor").as<std::int64_t>();
+        if(!canonical_reference(resource)||!canonical_reference(payment)||!canonical_reference(operation)||amount<1||amount>9007199254740991LL)
+            throw std::invalid_argument("Invalid exact refund request");
+        auto reply=console_.desk(scope_,"refund-request",resource,{{"payment_id",Json{payment}},{"amount_minor",Json{amount}}},operation,p.staff,p.reg);
+        const auto& envelope=reply.as<Object>();
+        const auto& delivery=envelope.at("delivery").as<std::string>();
+        Json state{nullptr};std::string note;
+        if(delivery=="responded"){
+            if(envelope.size()!=2||!envelope.contains("result"))throw std::runtime_error("Invalid refund receipt");
+            const auto& row=envelope.at("result").as<Object>();
+            if(row.size()!=1||!row.contains("status"))throw std::runtime_error("Invalid owning refund result");
+            const auto& status=row.at("status").as<std::string>();
+            if(status!="requested"&&status!="approved"&&status!="submitted"&&status!="settled"&&status!="conflict"&&status!="unavailable")
+                throw std::runtime_error("Invalid owning refund status");
+            state=Json{status};
+            if(status=="conflict"||status=="unavailable")note="No new refund request confirmed. ";
+            else if(status=="submitted")note="Settlement is not yet confirmed. ";
+        }else{
+            if(envelope.size()!=1||(delivery!="pending"&&delivery!="unknown"&&delivery!="rejected"&&delivery!="conflict"))
+                throw std::runtime_error("Invalid refund delivery");
+            note="No owning refund state confirmed. ";
+        }
+        note+="Recorded synthetic state, not authorization for a new refund or approval. Save the exact request, payment, submitted amount and operation reference; reuse them to reconcile a lost response.";
+        return Json{Object{{"request_reference",Json{resource}},{"payment_reference",Json{payment}},{"operation_reference",Json{operation}},
+                           {"submitted_amount_minor",Json{amount}},{"delivery",Json{delivery}},{"owning_state",std::move(state)},{"note",Json{note}}}};
+    }
     if(a.command.starts_with("desk:")){
         auto body=fields;auto resource=body.at("resource_id").as<std::string>(),op=body.at("operation_id").as<std::string>();
         body.erase("resource_id");body.erase("operation_id");
@@ -128,14 +166,9 @@ Json WorkspaceActions::invoke(const WorkspaceAction& a,const Object& fields,Desk
     if(a.command=="panel-apply"||a.command=="vendor-apply"){
         // Keep exact application identity with the owning result. The
         // returned state is not a panel schedule, booth or payment receipt.
-        auto valid_reference=[](std::string_view v){
-            if(v.size()!=36||v[14]!='4'||std::string_view("89ab").find(v[19])==std::string_view::npos)return false;
-            for(std::size_t i=0;i<v.size();++i)if((i==8||i==13||i==18||i==23)?v[i]!='-':std::string_view("0123456789abcdef").find(v[i])==std::string_view::npos)return false;
-            return true;
-        };
         const auto& reference=fields.at("application").as<std::string>();
         const bool panel=a.command=="panel-apply";
-        if(!valid_reference(reference)||(!panel&&!valid_reference(fields.at("pool").as<std::string>())))throw std::invalid_argument("Invalid application reference");
+        if(!canonical_reference(reference)||(!panel&&!canonical_reference(fields.at("pool").as<std::string>())))throw std::invalid_argument("Invalid application reference");
         auto reply=console_.invoke(scope_,a.command,fields,p.staff,a.reg?p.reg:std::string_view{});
         const auto& result=reply.as<Object>();
         if(result.size()!=1||!result.contains("state"))throw std::runtime_error("Invalid owning application receipt");
