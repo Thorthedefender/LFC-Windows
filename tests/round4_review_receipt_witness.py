@@ -9,8 +9,8 @@ from round4_workboard_provider_witness import verify_source
 ROOT=Path(__file__).resolve().parents[1]
 STAFF_TREE="a4b62364a6a45abc3ecdfb6df69da8470fbabdc3"
 
-def main(staff,foundation,executable):
-    count=verify_source(staff,STAFF_TREE)
+def main(staff,foundation,executable,*,staff_tree=STAFF_TREE):
+    count=verify_source(staff,staff_tree)
     sys.path[:0]=[str(staff/"src")]
     from staff_system.bootstrap import verified_foundation
     with verified_foundation(foundation):

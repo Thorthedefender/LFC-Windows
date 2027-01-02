@@ -10,7 +10,7 @@ class CandidateIdentity(unittest.TestCase):
     def test_current_build_labels_match_source(self):
         source = (ROOT / "src/config.hpp").read_text()
         version = re.search(r'\bversion\s*=\s*"([^"]+)"', source).group(1)
-        self.assertEqual(version, "0.1.0-dev.34")
+        self.assertEqual(version, "0.1.0-dev.35")
         build = (ROOT / "scripts/build.py").read_text()
         self.assertIn('"lfc-windows-' + version + '.exe"', build)
         self.assertIn('"lfc-windows-portable-' + version + '"', build)

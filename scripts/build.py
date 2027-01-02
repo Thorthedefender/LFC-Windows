@@ -27,7 +27,7 @@ def compile_build(candidate,out,mode,compiler=None,test_update=None,curl=None):
     verify_local_staff_recovery_pin(ROOT)
     if mode=="windows" and curl is None:raise ValueError("Exact verified static Schannel curl directory required")
     out=out.absolute();out.mkdir(parents=True,exist_ok=True)
-    target=out/("lfc-windows-0.1.0-dev.34.exe" if mode=="windows" else "lfc-windows-portable-0.1.0-dev.34")
+    target=out/("lfc-windows-0.1.0-dev.35.exe" if mode=="windows" else "lfc-windows-portable-0.1.0-dev.35")
     if target.exists():raise ValueError("Use empty output directory")
     with tempfile.TemporaryDirectory(prefix="lfc-windows-build-") as temp:
         work=Path(temp);header=work/"foundation/presentation.hpp";header.parent.mkdir()
