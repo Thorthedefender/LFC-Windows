@@ -125,6 +125,43 @@ Json WorkspaceActions::invoke(const WorkspaceAction& a,const Object& fields,Desk
         return parse_json(a.command=="logistics:dashboard"?logistics_.get(route,p.staff):logistics_.post(route,encode_json(Json{fields}),p.staff));
     }
     if(a.command=="privacy-queue")return console_.desk(scope_,"privacy-queue",scope_.event,{},fields.at("operation_id").as<std::string>(),p.staff,p.reg);
+    if(a.command=="desk:checkin"){
+        // The same scan ID identifies an owning admission; the transport
+        // operation ID identifies delivery. Preserve both after any attempt.
+        if(fields.size()!=3)throw std::invalid_argument("Invalid check-in fields");
+        const auto& scan=fields.at("resource_id").as<std::string>();
+        const auto& credential=fields.at("credential").as<std::string>();
+        const auto& operation=fields.at("operation_id").as<std::string>();
+        if(!canonical_reference(scan)||!canonical_reference(operation)||credential.empty()||credential.size()>2048)
+            throw std::invalid_argument("Invalid exact check-in request");
+        std::string delivery="unknown";Json state{nullptr};std::string note="No new admission confirmed. ";
+        try{
+            auto reply=console_.desk(scope_,"checkin",scan,{{"credential",Json{credential}}},operation,p.staff,p.reg);
+            const auto& envelope=reply.as<Object>();
+            auto observed=envelope.at("delivery").as<std::string>();
+            if(observed=="responded"){
+                if(envelope.size()!=2||!envelope.contains("result"))throw std::runtime_error("Invalid check-in receipt");
+                const auto& row=envelope.at("result").as<Object>();
+                if(row.size()!=1||!row.contains("status"))throw std::runtime_error("Invalid owning check-in result");
+                auto status=row.at("status").as<std::string>();
+                if(status!="confirmed"&&status!="already-confirmed"&&status!="invalid"&&status!="revoked-or-unknown"&&
+                   status!="not-admissible"&&status!="conflict"&&status!="unavailable")
+                    throw std::runtime_error("Invalid owning check-in status");
+                state=Json{status};
+                if(status=="confirmed")note="Owning recorded confirmation for this scan; not permission for another admission. ";
+                else if(status=="already-confirmed")note="No new admission; this badge was previously confirmed. ";
+            }else if(envelope.size()!=1||(observed!="pending"&&observed!="unknown"&&observed!="rejected"&&observed!="conflict"))
+                throw std::runtime_error("Invalid check-in delivery");
+            delivery=std::move(observed);
+        }catch(const std::exception&){
+            // A lost or unusable reply cannot tell us whether the owning
+            // operation committed. No automatic resubmission or raw payload.
+            delivery="unknown";state=Json{nullptr};note="No new admission confirmed. ";
+        }
+        note+="To reconcile a lost response, use the same scan and operation references and rescan the exact original badge. Do not generate replacement references blindly.";
+        return Json{Object{{"scan_reference",Json{scan}},{"operation_reference",Json{operation}},{"delivery",Json{delivery}},
+                           {"owning_state",std::move(state)},{"note",Json{note}}}};
+    }
     if(a.command=="desk:refund-request"){
         // Existing TEST request only. Keep both the owning resource identity
         // and transport operation identity; repeating them cannot imply approval.
