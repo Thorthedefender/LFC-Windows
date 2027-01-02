@@ -120,6 +120,48 @@ void render(const Json& value,std::string& out,int depth,std::size_t limit){
 std::string present(const Json& v,std::size_t limit){std::string out;render(v,out,0,limit);if(out.size()>limit)out.resize(limit);return out;}
 Json WorkspaceActions::invoke(const WorkspaceAction& a,const Object& fields,DeskProof p){
     if(a.reg&&p.reg.empty())throw std::invalid_argument("Reg proof required");
+    if(a.command=="logistics:equipment-checkout"||a.command=="logistics:equipment-return"){
+        const bool checkout=a.command=="logistics:equipment-checkout";
+        if(fields.size()!=(checkout?4u:1u))throw std::invalid_argument("Invalid equipment fields");
+        const auto& loan=fields.at("loan").as<std::string>();
+        if(!canonical_reference(loan))throw std::invalid_argument("Invalid equipment loan reference");
+        Object receipt{{"loan_reference",Json{loan}}};
+        if(checkout){
+            const auto& item=fields.at("item").as<std::string>();
+            const auto& member=fields.at("membership").as<std::string>();
+            auto quantity=fields.at("amount").as<std::int64_t>();
+            if(!canonical_reference(item)||!canonical_reference(member)||quantity<1||quantity>10000)
+                throw std::invalid_argument("Invalid exact equipment checkout");
+            receipt.emplace("item_reference",Json{item});
+            receipt.emplace("membership_reference",Json{member});
+            receipt.emplace("quantity",Json{quantity});
+        }
+        // The owning loan ID is durable. A transport failure or malformed
+        // reply cannot distinguish a committed checkout from no checkout.
+        // No automatic replay, replacement identity or optimistic stock update.
+        std::string delivery="unknown",note="No owning equipment state confirmed. ";
+        Json state{nullptr};
+        try{
+            auto route="/staff/v1/orgs/"+scope_.org+"/events/"+scope_.event+"/logistics/"+a.command.substr(10);
+            auto reply=parse_json(logistics_.post(route,encode_json(Json{fields}),p.staff));
+            const auto& result=reply.as<Object>();
+            if(result.size()!=1||!result.contains("state"))throw std::runtime_error("Invalid equipment receipt");
+            const auto& observed=result.at("state").as<std::string>();
+            if(observed!="returned"&&!(checkout&&observed=="checked-out"))
+                throw std::runtime_error("Invalid owning equipment state");
+            state=Json{observed};delivery="responded";
+            if(checkout&&observed=="returned")note="No new checkout; this exact loan was already returned. ";
+            else if(checkout)note="Owning recorded checkout for this exact loan. ";
+            else note="Owning recorded return for this exact loan. ";
+        }catch(const std::exception&){
+            delivery="unknown";state=Json{nullptr};note="No owning equipment state confirmed. ";
+        }
+        note+=checkout?"Preserve the exact loan, item, membership and quantity to reconcile; do not generate a replacement loan blindly.":"Preserve the exact loan reference for reconciliation; no return is inferred from failed delivery.";
+        receipt.emplace("delivery",Json{delivery});
+        receipt.emplace("owning_state",std::move(state));
+        receipt.emplace("note",Json{note});
+        return Json{std::move(receipt)};
+    }
     if(a.command.starts_with("logistics:")){
         auto route="/staff/v1/orgs/"+scope_.org+"/events/"+scope_.event+"/logistics/"+a.command.substr(10);
         return parse_json(a.command=="logistics:dashboard"?logistics_.get(route,p.staff):logistics_.post(route,encode_json(Json{fields}),p.staff));
