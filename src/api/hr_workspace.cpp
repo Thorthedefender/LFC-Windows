@@ -13,7 +13,7 @@ std::int64_t num(const Object& o,const char* k){auto n=o.at(k).as<std::int64_t>(
 std::string digest(const Object& o){auto s=str(o,"review");if(s.size()!=64||s.find_first_not_of("0123456789abcdef")!=std::string::npos)throw std::runtime_error("Invalid HR review");return s;}
 const Array& rows(const Object& o,const char* k){const auto& a=o.at(k).as<Array>();if(a.size()>100)throw std::runtime_error("Oversized HR projection");return a;}
 std::string member(const Object& o){return label(o,"display_name")+" / "+label(o,"role")+" / "+str(o,"state")+" / membership "+id(o,"membership_id");}
-std::string request(const Object& o){return label(o,"member")+" / "+label(o,"role")+" / "+label(o,"shift_name")+" / "+label(o,"department")+" / "+str(o,"starts_at")+" to "+str(o,"ends_at")+" UTC / "+std::to_string(num(o,"assigned"))+" of "+std::to_string(num(o,"capacity"))+(o.at("can_approve").as<bool>()?" / approval eligible":" / rejection only")+" / shift "+id(o,"shift_id")+" / request "+id(o,"request_id");}
+std::string request(const Object& o){return label(o,"member")+" / "+label(o,"role")+" / "+label(o,"shift_name")+" / "+label(o,"department")+" / "+str(o,"starts_at")+" to "+str(o,"ends_at")+" UTC / "+std::to_string(num(o,"assigned"))+" of "+std::to_string(num(o,"capacity"))+(o.at("can_approve").as<bool>()?" / approval eligible":" / approval unavailable; owning Staff must check rejection")+" / shift "+id(o,"shift_id")+" / request "+id(o,"request_id");}
 bool manager(const Context& c){return c.hints.contains("staff.shift.manage")&&c.hints.contains("staff.membership.read");}
 void validate(const Object& o){
     exact(o,{"limited","personnel","departments","pending"});o.at("limited").as<bool>();
@@ -111,7 +111,30 @@ std::string HrWorkspace::review(const WorkspaceAction& a,const Object& f,std::in
     return a.label+"\r\n"+entry->label+"\r\n"+(pending?(values[2]=="true"?"Approve":"Reject"):"New display label: "+values[2])+"\r\nConfirm this exact synthetic operation?";
 }
 std::string HrWorkspace::execute(WorkspaceActions& ui,const WorkspaceAction& a,const Object& f,DeskProof proof,const std::function<std::int64_t()>& clock){
-    review(a,f,clock());clear();auto response=ui.invoke(a,f,proof).as<Object>();exact(response,{"state"});
+    review(a,f,clock());
+    // Preserve the original deadline and consume the local observation before
+    // refreshing. Compare the entire selected row, not just a displayed label.
+    const auto until=until_;
+    const bool pending=a.command=="hr-shift-review";
+    const auto target=f.at(pending?"request_id":"membership_id").as<std::string>();
+    const auto prior=encode_json(Json{selected(a.command,target)});
+    clear();
+    auto current=provider_.invoke(context_.scope,"hr-roster",{},proof.staff).as<Object>();
+    validate(current);
+    bool matches=false;
+    if(!current.at("limited").as<bool>()){
+        for(const auto& entry:rows(current,pending?"pending":"personnel")){
+            const auto& row=entry.as<Object>();
+            if(str(row,pending?"request_id":"membership_id")==target){
+                matches=encode_json(entry)==prior;
+                break;
+            }
+        }
+    }
+    auto now=clock();
+    if(!matches||!manager(context_)||!context_.active(now)||now>=until)
+        throw std::runtime_error("Reviewed HR target changed or expired; refresh and review again");
+    auto response=ui.invoke(a,f,proof).as<Object>();exact(response,{"state"});
     auto state=str(response,"state");if(a.command=="hr-personnel-label"?state!="updated":state!=(f.at("approve").as<bool>()?"approved":"rejected"))throw std::runtime_error("Owning HR mutation not confirmed");
     return "Owning HR operation: "+state;
 }

@@ -83,7 +83,7 @@ int main(int argc,char** argv){
     check(choices.size()==3&&choices[0].value==id(11)&&choices[1].value==id(12)&&choices[2].value==id(13),"earliest shift then stable request ID");
     check(has(view,"Pending volunteer requests (3)")&&has(view,"2027-01-02 (UTC)")&&has(view,"2027-01-03 (UTC)")&&has(view,"2027-01-03T01:00:00.000Z"),"counts and exact UTC day boundaries");
     check(has(view,id(11))&&has(view,id(12))&&has(view,id(21))&&has(view,id(22))&&has(view,"volunteer"),"roster shows exact request, shift and role");
-    check(choices.size()==3&&has(choices[0].label,choices[0].value)&&has(choices[1].label,choices[1].value)&&has(choices[2].label,id(13))&&has(choices[2].label,"rejection only"),"all choices identify exact request and eligibility");
+    check(choices.size()==3&&has(choices[0].label,choices[0].value)&&has(choices[1].label,choices[1].value)&&has(choices[2].label,id(13))&&has(choices[2].label,"approval unavailable; owning Staff must check rejection"),"all choices identify exact request and eligibility");
     check(people.size()==1&&people[0].value==id(31)&&has(people[0].label,id(31))&&has(view,id(32)),"exact member identities; offboarded not offered");
     // Mixed-state input may come from earlier reviewed providers. The native
     // display must keep currently eligible personnel distinct from history.
@@ -101,7 +101,7 @@ int main(int argc,char** argv){
     auto review=hr.review(*a,fields,100);
     check(fields.at("review").as<std::string>()==std::string(64,'a')&&has(review,id(12))&&has(review,id(22)),"exact owning review digest and both references");
     bool denied=false;try{hr.prepare(*a,{id(13),"ignored","true"},100);}catch(const std::exception&){denied=true;}
-    check(denied&&hr.choices("hr-shift-review",130).empty(),"rejection-only and expiry guards remain");
+    check(denied&&hr.choices("hr-shift-review",130).empty(),"approval unavailable and expiry guards remain");
     fixture.body=make("","",false);view=hr.load("fixture",[]{return 101;});
     check(has(view,"Active personnel (0)")&&has(view,"Pending memberships (0)")&&has(view,"Offboarded personnel (0)")&&has(view,"No pending volunteer requests in this projection.")&&hr.choices("hr-shift-review",101).empty(),"empty refresh clears earlier selections");
     fixture.body=make("",early,true);view=hr.load("fixture",[]{return 102;});
