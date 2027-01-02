@@ -120,6 +120,58 @@ void render(const Json& value,std::string& out,int depth,std::size_t limit){
 std::string present(const Json& v,std::size_t limit){std::string out;render(v,out,0,limit);if(out.size()>limit)out.resize(limit);return out;}
 Json WorkspaceActions::invoke(const WorkspaceAction& a,const Object& fields,DeskProof p){
     if(a.reg&&p.reg.empty())throw std::invalid_argument("Reg proof required");
+    if(a.command=="incident-queue"){
+        if(fields.size()!=1)throw std::invalid_argument("Invalid safety queue fields");
+        auto limit=fields.at("limit").as<std::int64_t>();
+        if(limit<1||limit>100)throw std::invalid_argument("Invalid safety queue limit");
+        auto reply=console_.invoke(scope_,a.command,fields,p.staff);
+        const auto& envelope=reply.as<Object>();
+        if(envelope.size()!=1||!envelope.contains("incidents"))throw std::runtime_error("Invalid safety queue");
+        const auto& rows=envelope.at("incidents").as<Array>();
+        if(rows.size()>static_cast<std::size_t>(limit))throw std::runtime_error("Invalid safety queue size");
+        Array incidents;std::set<std::string> seen;
+        for(const auto& item:rows){
+            const auto& row=item.as<Object>();
+            if(row.size()!=4)throw std::runtime_error("Invalid safety queue row");
+            const auto& id=row.at("id").as<std::string>();
+            const auto& severity=row.at("severity").as<std::string>();
+            const auto& state=row.at("state").as<std::string>();
+            auto rev=row.at("revision").as<std::int64_t>();
+            if(!canonical_reference(id)||!seen.insert(id).second||
+               (severity!="routine"&&severity!="urgent"&&severity!="critical"))
+                throw std::runtime_error("Invalid safety queue identity");
+            std::string next;
+            if(state=="reported"&&rev==0)next="triaged";
+            else if(state=="triaged"&&rev==1)next=severity=="routine"?"escalated or resolved":"escalated";
+            else if(state=="escalated"&&rev==2)next="resolved";
+            else throw std::runtime_error("Invalid active safety state");
+            Object out=row;out.emplace("next_steps",Json{std::move(next)});
+            incidents.push_back(Json{std::move(out)});
+        }
+        std::string note="Review the exact incident reference and revision. Next steps describe the recorded lifecycle, not permission; the owning Staff service decides. ";
+        note+=rows.size()==static_cast<std::size_t>(limit)?"Queue limit reached; other incidents may exist. ":"Queue returned within requested limit. ";
+        note+="No external emergency dispatch is performed.";
+        return Json{Object{{"incidents",Json{std::move(incidents)}},{"note",Json{std::move(note)}}}};
+    }
+    if(a.command=="incident-transition"){
+        if(fields.size()!=3)throw std::invalid_argument("Invalid safety transition");
+        const auto& id=fields.at("incident").as<std::string>();
+        const auto& target=fields.at("target").as<std::string>();
+        auto revision=fields.at("revision").as<std::int64_t>();
+        if(!canonical_reference(id)||revision<0||revision>9007199254740991LL||
+           (target!="triaged"&&target!="escalated"&&target!="resolved"))
+            throw std::invalid_argument("Invalid exact safety transition");
+        auto reply=console_.invoke(scope_,a.command,fields,p.staff);
+        const auto& result=reply.as<Object>();
+        if(result.size()!=1||!result.contains("state"))throw std::runtime_error("Invalid safety transition receipt");
+        const auto& state=result.at("state").as<std::string>();
+        if(state!=target&&state!="conflict"&&!(state=="escalation-required"&&target=="resolved"))
+            throw std::runtime_error("Contradictory safety transition receipt");
+        std::string note=state==target?"Owning transition recorded. ":"No new transition confirmed. ";
+        note+="Refresh the restricted queue or read this exact incident before further action; no external dispatch.";
+        return Json{Object{{"incident_reference",Json{id}},{"reviewed_revision",Json{revision}},{"requested_target",Json{target}},
+                           {"state",Json{state}},{"note",Json{note}}}};
+    }
     if(a.command=="logistics:equipment-checkout"||a.command=="logistics:equipment-return"){
         const bool checkout=a.command=="logistics:equipment-checkout";
         if(fields.size()!=(checkout?4u:1u))throw std::invalid_argument("Invalid equipment fields");
